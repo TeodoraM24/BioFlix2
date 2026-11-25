@@ -70,8 +70,8 @@ jobs:
           echo "Catalog did not start"; cat catalog.log; exit 1
       - name: Run Postman collection (Newman)
         run: |
-          npx --yes newman run postman/bioflix-catalog-rest.postman_collection.json \
-            -e postman/bioflix-local.postman_environment.json \
+          npx --yes newman run src/main/java/bioflix/catalog/postman/bioflix-catalog-rest.postman_collection.json \
+            -e src/main/java/bioflix/catalog/postman/bioflix-local.postman_environment.json \
             --reporters cli,junit \
             --reporter-junit-export newman-results.xml
       - uses: actions/upload-artifact@v4
