@@ -1,0 +1,1566 @@
+{
+  "info": {
+    "name": "BioFlix Catalog REST",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Run with environment 'BioFlix Local'. Run folders in order (or use the Collection Runner). Needs seeded data (APP_SEED_DATA=true)."
+  },
+  "item": [
+    {
+      "name": "1 Public reads",
+      "item": [
+        {
+          "name": "List movies",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"Returns an array\", () => pm.expect(b).to.be.an(\"array\"));",
+                  "if (b.length) pm.environment.set(\"movieId\", b[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{catalogHttp}}/movies",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "movies"
+              ]
+            }
+          }
+        },
+        {
+          "name": "List movies NOW_SHOWING",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"All NOW_SHOWING\", () => pm.response.json().forEach(m => pm.expect(m.status).to.eql(\"NOW_SHOWING\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{catalogHttp}}/movies?status=NOW_SHOWING",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "movies"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "NOW_SHOWING"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get movie by id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Has id and slug\", () => { const m = pm.response.json(); pm.expect(m.id).to.eql(pm.environment.get(\"movieId\")); pm.expect(m.slug).to.be.a(\"string\"); pm.environment.set(\"movieSlug\", m.slug); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{catalogHttp}}/movies/{{movieId}}",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "movies",
+                "{{movieId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get movie by slug",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{catalogHttp}}/movies/slug/{{movieSlug}}",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "movies",
+                "slug",
+                "{{movieSlug}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Showtimes for movie",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"Array\", () => pm.expect(b).to.be.an(\"array\"));",
+                  "if (b.length) pm.environment.set(\"showtimeId\", b[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{catalogHttp}}/movies/{{movieId}}/showtimes",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "movies",
+                "{{movieId}}",
+                "showtimes"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get showtime",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Has prices and status\", () => { const s = pm.response.json(); pm.expect(s.prices).to.be.an(\"object\"); pm.expect(s.status).to.be.a(\"string\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{catalogHttp}}/showtimes/{{showtimeId}}",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "showtimes",
+                "{{showtimeId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "List halls",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"Array\", () => pm.expect(b).to.be.an(\"array\"));",
+                  "if (b.length) pm.environment.set(\"hallId\", b[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{catalogHttp}}/halls",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "halls"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get hall",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{catalogHttp}}/halls/{{hallId}}",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "halls",
+                "{{hallId}}"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2 Auth (401/403)",
+      "item": [
+        {
+          "name": "POST /movies, no headers -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"runId\")) {",
+                  "  pm.collectionVariables.set(\"runId\", Date.now().toString());",
+                  "}",
+                  "const d = new Date(Date.now() + 90*86400000 + Math.floor(Math.random()*1e8));",
+                  "pm.collectionVariables.set(\"futureStart\", d.toISOString());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{catalogHttp}}/movies",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "movies"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Postman Test Movie {{runId}}\",\n  \"slug\": \"postman-test-{{runId}}\",\n  \"description\": \"Created by Postman\",\n  \"durationMinutes\": 120,\n  \"ageRating\": \"AGE_11\",\n  \"genres\": [\"Drama\"],\n  \"originalLanguage\": \"en\",\n  \"releaseDate\": \"2026-12-01\",\n  \"posterUrl\": \"https://example.com/p.jpg\",\n  \"status\": \"NOW_SHOWING\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /movies, CUSTOMER -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{customerUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "{{customerRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{catalogHttp}}/movies",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "movies"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Postman Test Movie {{runId}}\",\n  \"slug\": \"postman-test-{{runId}}\",\n  \"description\": \"Created by Postman\",\n  \"durationMinutes\": 120,\n  \"ageRating\": \"AGE_11\",\n  \"genres\": [\"Drama\"],\n  \"originalLanguage\": \"en\",\n  \"releaseDate\": \"2026-12-01\",\n  \"posterUrl\": \"https://example.com/p.jpg\",\n  \"status\": \"NOW_SHOWING\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /movies, non-UUID user -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "abc"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "ADMIN"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{catalogHttp}}/movies",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "movies"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Postman Test Movie {{runId}}\",\n  \"slug\": \"postman-test-{{runId}}\",\n  \"description\": \"Created by Postman\",\n  \"durationMinutes\": 120,\n  \"ageRating\": \"AGE_11\",\n  \"genres\": [\"Drama\"],\n  \"originalLanguage\": \"en\",\n  \"releaseDate\": \"2026-12-01\",\n  \"posterUrl\": \"https://example.com/p.jpg\",\n  \"status\": \"NOW_SHOWING\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "PUT /movies/{id}, CUSTOMER -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{customerUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "{{customerRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{catalogHttp}}/movies/{{movieId}}",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "movies",
+                "{{movieId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Postman Test Movie {{runId}}\",\n  \"slug\": \"postman-test-{{runId}}\",\n  \"description\": \"Created by Postman\",\n  \"durationMinutes\": 120,\n  \"ageRating\": \"AGE_11\",\n  \"genres\": [\"Drama\"],\n  \"originalLanguage\": \"en\",\n  \"releaseDate\": \"2026-12-01\",\n  \"posterUrl\": \"https://example.com/p.jpg\",\n  \"status\": \"NOW_SHOWING\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "DELETE /movies/{id}, CUSTOMER -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{customerUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "{{customerRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{catalogHttp}}/movies/{{movieId}}",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "movies",
+                "{{movieId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /halls, CUSTOMER -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{customerUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "{{customerRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{catalogHttp}}/halls",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "halls"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman Hall {{runId}}\",\n  \"cinemaName\": \"BioFlix Test\",\n  \"city\": \"Copenhagen\",\n  \"rows\": [\n    {\"label\": \"A\", \"seats\": [{\"number\":1,\"type\":\"STANDARD\"},{\"number\":2,\"type\":\"STANDARD\"},{\"number\":3,\"type\":\"VIP\"}]},\n    {\"label\": \"B\", \"seats\": [{\"number\":1,\"type\":\"WHEELCHAIR\"}]}\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /showtimes, CUSTOMER -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{customerUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "{{customerRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{catalogHttp}}/showtimes",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "showtimes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"movieId\": \"{{createdMovieId}}\",\n  \"hallId\": \"{{createdHallId}}\",\n  \"startsAt\": \"{{futureStart}}\",\n  \"format\": \"TWO_D\",\n  \"language\": \"en\",\n  \"subtitles\": \"da\",\n  \"prices\": {\"STANDARD\": 9500, \"VIP\": 14500, \"WHEELCHAIR\": 9500}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /showtimes/{id}/cancel, CUSTOMER -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{customerUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "{{customerRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{catalogHttp}}/showtimes/{{showtimeId}}/cancel",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "showtimes",
+                "{{showtimeId}}",
+                "cancel"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Public GET without headers -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{catalogHttp}}/movies",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "movies"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3 Admin flow",
+      "item": [
+        {
+          "name": "1. Create movie",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "const m = pm.response.json();",
+                  "pm.test(\"Echoes title and slug\", () => { pm.expect(m.title).to.include(\"Postman Test Movie\"); pm.expect(m.id).to.be.a(\"string\"); });",
+                  "pm.collectionVariables.set(\"createdMovieId\", m.id);",
+                  "pm.collectionVariables.set(\"createdSlug\", m.slug);"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"runId\")) {",
+                  "  pm.collectionVariables.set(\"runId\", Date.now().toString());",
+                  "}",
+                  "const d = new Date(Date.now() + 90*86400000 + Math.floor(Math.random()*1e8));",
+                  "pm.collectionVariables.set(\"futureStart\", d.toISOString());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "{{adminRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{catalogHttp}}/movies",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "movies"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Postman Test Movie {{runId}}\",\n  \"slug\": \"postman-test-{{runId}}\",\n  \"description\": \"Created by Postman\",\n  \"durationMinutes\": 120,\n  \"ageRating\": \"AGE_11\",\n  \"genres\": [\"Drama\"],\n  \"originalLanguage\": \"en\",\n  \"releaseDate\": \"2026-12-01\",\n  \"posterUrl\": \"https://example.com/p.jpg\",\n  \"status\": \"NOW_SHOWING\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "2. Get created movie",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{catalogHttp}}/movies/{{createdMovieId}}",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "movies",
+                "{{createdMovieId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "3. Update movie",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Description updated\", () => pm.expect(pm.response.json().description).to.eql(\"Updated by Postman\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "{{adminRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{catalogHttp}}/movies/{{createdMovieId}}",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "movies",
+                "{{createdMovieId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Postman Test Movie {{runId}}\",\n  \"slug\": \"postman-test-{{runId}}\",\n  \"description\": \"Updated by Postman\",\n  \"durationMinutes\": 120,\n  \"ageRating\": \"AGE_11\",\n  \"genres\": [\"Drama\"],\n  \"originalLanguage\": \"en\",\n  \"releaseDate\": \"2026-12-01\",\n  \"posterUrl\": \"https://example.com/p.jpg\",\n  \"status\": \"NOW_SHOWING\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "4. Create hall",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"createdHallId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "{{adminRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{catalogHttp}}/halls",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "halls"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman Hall {{runId}}\",\n  \"cinemaName\": \"BioFlix Test\",\n  \"city\": \"Copenhagen\",\n  \"rows\": [\n    {\"label\": \"A\", \"seats\": [{\"number\":1,\"type\":\"STANDARD\"},{\"number\":2,\"type\":\"STANDARD\"},{\"number\":3,\"type\":\"VIP\"}]},\n    {\"label\": \"B\", \"seats\": [{\"number\":1,\"type\":\"WHEELCHAIR\"}]}\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "5. Create showtime",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "const s = pm.response.json();",
+                  "pm.test(\"Scheduled with endsAt\", () => { pm.expect(s.status).to.eql(\"SCHEDULED\"); pm.expect(s.endsAt).to.be.a(\"string\"); });",
+                  "pm.collectionVariables.set(\"createdShowtimeId\", s.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "{{adminRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{catalogHttp}}/showtimes",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "showtimes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"movieId\": \"{{createdMovieId}}\",\n  \"hallId\": \"{{createdHallId}}\",\n  \"startsAt\": \"{{futureStart}}\",\n  \"format\": \"TWO_D\",\n  \"language\": \"en\",\n  \"subtitles\": \"da\",\n  \"prices\": {\"STANDARD\": 9500, \"VIP\": 14500, \"WHEELCHAIR\": 9500}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "6. Showtime appears for the movie",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Contains created showtime\", () => pm.expect(pm.response.json().map(s => s.id)).to.include(pm.collectionVariables.get(\"createdShowtimeId\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{catalogHttp}}/movies/{{createdMovieId}}/showtimes",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "movies",
+                "{{createdMovieId}}",
+                "showtimes"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4 Validation and errors",
+      "item": [
+        {
+          "name": "Movie: blank title -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "{{adminRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{catalogHttp}}/movies",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "movies"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"title\":\"\",\"slug\":\"x\",\"durationMinutes\":100,\"ageRating\":\"A\",\"status\":\"NOW_SHOWING\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Movie: duration 0 -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "{{adminRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{catalogHttp}}/movies",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "movies"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"title\":\"T\",\"slug\":\"x2\",\"durationMinutes\":0,\"ageRating\":\"A\",\"status\":\"NOW_SHOWING\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Movie: duplicate slug -> 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "{{adminRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{catalogHttp}}/movies",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "movies"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"title\":\"Dup\",\"slug\":\"{{createdSlug}}\",\"durationMinutes\":100,\"ageRating\":\"A\",\"status\":\"NOW_SHOWING\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Movie: unknown id -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{catalogHttp}}/movies/{{unknownShowtimeId}}",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "movies",
+                "{{unknownShowtimeId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Movie: unknown slug -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{catalogHttp}}/movies/slug/does-not-exist-xyz",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "movies",
+                "slug",
+                "does-not-exist-xyz"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Hall: empty rows -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "{{adminRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{catalogHttp}}/halls",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "halls"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"name\":\"H\",\"cinemaName\":\"C\",\"city\":\"X\",\"rows\":[]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Hall: unknown id -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{catalogHttp}}/halls/{{unknownShowtimeId}}",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "halls",
+                "{{unknownShowtimeId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Showtime: unknown id -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{catalogHttp}}/showtimes/{{unknownShowtimeId}}",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "showtimes",
+                "{{unknownShowtimeId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Showtime: missing price for a seat type -> 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 422\", () => pm.response.to.have.status(422));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"runId\")) {",
+                  "  pm.collectionVariables.set(\"runId\", Date.now().toString());",
+                  "}",
+                  "const d = new Date(Date.now() + 90*86400000 + Math.floor(Math.random()*1e8));",
+                  "pm.collectionVariables.set(\"futureStart\", d.toISOString());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "{{adminRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{catalogHttp}}/showtimes",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "showtimes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"movieId\": \"{{createdMovieId}}\",\n  \"hallId\": \"{{createdHallId}}\",\n  \"startsAt\": \"{{futureStart}}\",\n  \"format\": \"TWO_D\",\n  \"language\": \"en\",\n  \"subtitles\": \"da\",\n  \"prices\": {\"STANDARD\": 9500}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Showtime: start in the past -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "{{adminRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{catalogHttp}}/showtimes",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "showtimes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"movieId\": \"{{createdMovieId}}\",\n  \"hallId\": \"{{createdHallId}}\",\n  \"startsAt\": \"2020-01-01T10:00:00Z\",\n  \"format\": \"TWO_D\",\n  \"language\": \"en\",\n  \"subtitles\": \"da\",\n  \"prices\": {\"STANDARD\": 9500, \"VIP\": 14500, \"WHEELCHAIR\": 9500}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Showtime: unknown movie -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"runId\")) {",
+                  "  pm.collectionVariables.set(\"runId\", Date.now().toString());",
+                  "}",
+                  "const d = new Date(Date.now() + 90*86400000 + Math.floor(Math.random()*1e8));",
+                  "pm.collectionVariables.set(\"futureStart\", d.toISOString());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "{{adminRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{catalogHttp}}/showtimes",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "showtimes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"movieId\": \"{{unknownShowtimeId}}\",\n  \"hallId\": \"{{createdHallId}}\",\n  \"startsAt\": \"{{futureStart}}\",\n  \"format\": \"TWO_D\",\n  \"language\": \"en\",\n  \"subtitles\": \"da\",\n  \"prices\": {\"STANDARD\": 9500, \"VIP\": 14500, \"WHEELCHAIR\": 9500}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5 Cleanup",
+      "item": [
+        {
+          "name": "Cancel showtime",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Status CANCELLED\", () => pm.expect(pm.response.json().status).to.eql(\"CANCELLED\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "{{adminRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{catalogHttp}}/showtimes/{{createdShowtimeId}}/cancel",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "showtimes",
+                "{{createdShowtimeId}}",
+                "cancel"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete movie",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "{{adminRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{catalogHttp}}/movies/{{createdMovieId}}",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "movies",
+                "{{createdMovieId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Deleted movie -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{catalogHttp}}/movies/{{createdMovieId}}",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "movies",
+                "{{createdMovieId}}"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "runId",
+      "value": ""
+    },
+    {
+      "key": "futureStart",
+      "value": ""
+    },
+    {
+      "key": "createdMovieId",
+      "value": ""
+    },
+    {
+      "key": "createdSlug",
+      "value": ""
+    },
+    {
+      "key": "createdHallId",
+      "value": ""
+    },
+    {
+      "key": "createdShowtimeId",
+      "value": ""
+    }
+  ]
+}
