@@ -2,6 +2,7 @@ package bioflix.catalog.controller;
 
 import bioflix.catalog.dto.ShowtimeRequest;
 import bioflix.catalog.dto.ShowtimeResponse;
+import bioflix.catalog.security.AdminOnly;
 import bioflix.catalog.service.ShowtimeService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -10,7 +11,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -32,12 +32,14 @@ public class ShowtimeController {
         return service.get(id);
     }
 
+    @AdminOnly
     @PostMapping("/showtimes")
     @ResponseStatus(HttpStatus.CREATED)
     public ShowtimeResponse create(@Valid @RequestBody ShowtimeRequest request) {
         return service.create(request);
     }
 
+    @AdminOnly
     @PostMapping("/showtimes/{id}/cancel")
     public ShowtimeResponse cancel(@PathVariable String id) {
         return service.cancel(id);

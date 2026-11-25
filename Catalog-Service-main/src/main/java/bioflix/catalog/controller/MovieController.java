@@ -3,6 +3,7 @@ package bioflix.catalog.controller;
 import bioflix.catalog.dto.MovieRequest;
 import bioflix.catalog.dto.MovieResponse;
 import bioflix.catalog.entity.MovieStatus;
+import bioflix.catalog.security.AdminOnly;
 import bioflix.catalog.service.MovieService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -42,17 +43,20 @@ public class MovieController {
         return service.getBySlug(slug);
     }
 
+    @AdminOnly
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public MovieResponse create(@Valid @RequestBody MovieRequest request) {
         return service.create(request);
     }
 
+    @AdminOnly
     @PutMapping("/{id}")
     public MovieResponse update(@PathVariable String id, @Valid @RequestBody MovieRequest request) {
         return service.update(id, request);
     }
 
+    @AdminOnly
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable String id) {

@@ -2,6 +2,7 @@ package bioflix.catalog.controller;
 
 import bioflix.catalog.dto.HallRequest;
 import bioflix.catalog.dto.HallResponse;
+import bioflix.catalog.security.AdminOnly;
 import bioflix.catalog.service.HallService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -34,6 +35,7 @@ public class HallController {
         return service.get(id);
     }
 
+    @AdminOnly
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public HallResponse create(@Valid @RequestBody HallRequest request) {
