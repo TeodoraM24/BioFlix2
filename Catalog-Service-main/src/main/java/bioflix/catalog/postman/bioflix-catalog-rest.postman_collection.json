@@ -1253,14 +1253,14 @@
           }
         },
         {
-          "name": "Showtime: missing price for a seat type -> 409",
+          "name": "Showtime: missing price for a seat type -> 422",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                  "pm.test(\"Status is 422\", () => pm.response.to.have.status(422));"
                 ]
               }
             },
