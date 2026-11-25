@@ -33,7 +33,35 @@ jobs:
           cache-dependency-path: Catalog-Service-main/pom.xml
       - run: mvn -B test
 
-  # 2. Run the Postman collection against a real Catalog + MongoDB (Newman)
+  # 2. Static analysis with SonarCloud (fails the pipeline if the quality gate fails)
+  static-analysis:
+    needs: test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Catalog-Service-main
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # SonarCloud needs the full history
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: Catalog-Service-main/pom.xml
+      - name: SonarCloud scan
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: >
+          mvn -B -DskipTests verify
+          org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
+          -Dsonar.projectKey=TeodoraM24_BioFlix2
+          -Dsonar.organization=teodoram24
+          -Dsonar.host.url=https://sonarcloud.io
+          -Dsonar.qualitygate.wait=true
+
+  # 3. Run the Postman collection against a real Catalog + MongoDB (Newman)
   api-tests:
     needs: test
     runs-on: ubuntu-latest
@@ -83,9 +111,9 @@ jobs:
         if: failure()
         run: cat catalog.log
 
-  # 3. Build the image and push it to Docker Hub (only on main)
+  # 4. Build the image and push it to Docker Hub (only on main)
   build-push-image:
-    needs: [test, api-tests]
+    needs: [test, api-tests, static-analysis]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     defaults:
