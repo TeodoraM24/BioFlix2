@@ -18,7 +18,7 @@ spec:
     spec:
       containers:
         - name: catalog-service
-          # Local cluster: your DockerHub image. For AKS use <ACR_NAME>.azurecr.io/catalog-service:latest instead.
+          # Image pushed by the CI pipeline to Docker Hub (the local Docker Desktop cluster pulls it from there)
           image: tmil24/catalog-service:latest
           ports:
             - name: http
