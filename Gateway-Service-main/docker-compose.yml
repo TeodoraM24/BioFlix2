@@ -1,0 +1,20 @@
+# Gateway alone, in front of services running on the host (IntelliJ or their own compose files).
+#   docker compose up --build
+#   http://localhost:8080
+# In a combined compose file, point the *_SERVICE_URL variables at the service names instead
+# (http://user-service:8081 ...) and only publish the gateway's port.
+services:
+  gateway-service:
+    build: .
+    ports:
+      - "${GATEWAY_PORT:-8080}:8080"
+    environment:
+      USER_SERVICE_URL: ${USER_SERVICE_URL:-http://host.docker.internal:8081}
+      CATALOG_SERVICE_URL: ${CATALOG_SERVICE_URL:-http://host.docker.internal:8082}
+      BOOKING_SERVICE_URL: ${BOOKING_SERVICE_URL:-http://host.docker.internal:8083}
+      PAYMENT_SERVICE_URL: ${PAYMENT_SERVICE_URL:-http://host.docker.internal:8084}
+      TICKET_SERVICE_URL: ${TICKET_SERVICE_URL:-http://host.docker.internal:8085}
+      NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://host.docker.internal:8086}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:3000}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
