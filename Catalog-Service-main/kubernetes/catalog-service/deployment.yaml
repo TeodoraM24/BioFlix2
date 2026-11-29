@@ -29,9 +29,9 @@ spec:
             # Spring maps SPRING_MONGODB_URI to spring.mongodb.uri. Mongo runs in the cluster (see kubernetes/mongo).
             - name: SPRING_MONGODB_URI
               value: mongodb://catalog-mongo:27017/catalog_db
-            # Inserts demo movies/halls/showtimes if the database is empty
-            - name: APP_SEED_DATA
-              value: "true"
+            # JSON logs (one object per line, with requestId and userId as fields) for log tools
+            - name: LOGGING_STRUCTURED_FORMAT_CONSOLE
+              value: ecs
           readinessProbe:
             httpGet:
               path: /actuator/health

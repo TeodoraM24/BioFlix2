@@ -1,4 +1,4 @@
-package bioflix.catalog.seed;
+package bioflix.catalog.migration;
 
 import bioflix.catalog.entity.AgeRating;
 import bioflix.catalog.entity.Hall;
@@ -8,15 +8,13 @@ import bioflix.catalog.entity.SeatType;
 import bioflix.catalog.entity.ShowFormat;
 import bioflix.catalog.entity.Showtime;
 import bioflix.catalog.entity.ShowtimeStatus;
-import bioflix.catalog.repository.HallRepository;
-import bioflix.catalog.repository.MovieRepository;
-import bioflix.catalog.repository.ShowtimeRepository;
-import lombok.RequiredArgsConstructor;
+import io.mongock.api.annotations.ChangeUnit;
+import io.mongock.api.annotations.Execution;
+import io.mongock.api.annotations.RollbackExecution;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.ApplicationArguments;
-import org.springframework.boot.ApplicationRunner;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.stereotype.Component;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -28,51 +26,59 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/** Inserts demo data when app.seed-data=true and the database is empty. */
+/** Demo data: 3 movies, 2 halls and 12 showtimes. Only inserted if the catalog is empty. */
 @Slf4j
-@Component
-@RequiredArgsConstructor
-@ConditionalOnProperty(name = "app.seed-data", havingValue = "true")
-public class DataSeeder implements ApplicationRunner {
+@ChangeUnit(id = "seed-demo-data", order = "002", author = "teodora")
+public class V002_SeedDemoData {
 
     private static final int BUFFER_MINUTES = 25;
     private static final Map<SeatType, Integer> PRICES = Map.of(
             SeatType.STANDARD, 13500,
             SeatType.VIP, 17500,
             SeatType.WHEELCHAIR, 13500);
+    private static final List<String> SEED_SLUGS =
+            List.of("the-last-lighthouse", "neon-harbor", "paper-moons");
 
-    private final MovieRepository movies;
-    private final HallRepository halls;
-    private final ShowtimeRepository showtimes;
-
-    @Override
-    public void run(ApplicationArguments args) {
-        if (movies.count() > 0 || halls.count() > 0 || showtimes.count() > 0) {
-            log.info("Seeder skipped: catalog database already has data");
+    @Execution
+    public void execute(MongoTemplate mongo) {
+        if (mongo.count(new Query(), Movie.class) > 0
+                || mongo.count(new Query(), Hall.class) > 0
+                || mongo.count(new Query(), Showtime.class) > 0) {
+            log.info("Seed skipped: catalog database already has data");
             return;
         }
 
-        Movie lighthouse = movies.save(movie("The Last Lighthouse", "the-last-lighthouse",
+        Movie lighthouse = mongo.save(movie("The Last Lighthouse", "the-last-lighthouse",
                 166, AgeRating.AGE_11, List.of("Drama", "Mystery"), MovieStatus.NOW_SHOWING));
-        Movie neon = movies.save(movie("Neon Harbor", "neon-harbor",
+        Movie neon = mongo.save(movie("Neon Harbor", "neon-harbor",
                 120, AgeRating.AGE_15, List.of("Action", "Thriller"), MovieStatus.NOW_SHOWING));
-        movies.save(movie("Paper Moons", "paper-moons",
+        mongo.save(movie("Paper Moons", "paper-moons",
                 95, AgeRating.A, List.of("Animation", "Family"), MovieStatus.COMING_SOON));
 
-        Hall sal1 = halls.save(hall("Sal 1", "Bioflix Nørreport", "København", 6, 10));
-        Hall sal2 = halls.save(hall("Sal 2", "Bioflix Nørreport", "København", 4, 8));
+        Hall sal1 = mongo.save(hall("Sal 1", "Bioflix Nørreport", "København", 6, 10));
+        Hall sal2 = mongo.save(hall("Sal 2", "Bioflix Nørreport", "København", 4, 8));
 
-        List<Showtime> toSave = new ArrayList<>();
+        int count = 0;
         for (int day = 1; day <= 3; day++) {
-            toSave.add(showtime(lighthouse, sal1, day, LocalTime.of(16, 0), ShowFormat.TWO_D));
-            toSave.add(showtime(lighthouse, sal1, day, LocalTime.of(19, 30), ShowFormat.TWO_D));
-            toSave.add(showtime(neon, sal2, day, LocalTime.of(17, 0), ShowFormat.IMAX));
-            toSave.add(showtime(neon, sal2, day, LocalTime.of(20, 30), ShowFormat.IMAX));
+            mongo.save(showtime(lighthouse, sal1, day, LocalTime.of(16, 0), ShowFormat.TWO_D));
+            mongo.save(showtime(lighthouse, sal1, day, LocalTime.of(19, 30), ShowFormat.TWO_D));
+            mongo.save(showtime(neon, sal2, day, LocalTime.of(17, 0), ShowFormat.IMAX));
+            mongo.save(showtime(neon, sal2, day, LocalTime.of(20, 30), ShowFormat.IMAX));
+            count += 4;
         }
-        List<Showtime> saved = showtimes.saveAll(toSave);
+        log.info("Seeded 3 movies, 2 halls and {} showtimes", count);
+    }
 
-        log.info("Seeded 3 movies, 2 halls and {} showtimes. First showtime id for testing: {}",
-                saved.size(), saved.get(0).getId());
+    @RollbackExecution
+    public void rollback(MongoTemplate mongo) {
+        List<String> movieIds = mongo.find(
+                        Query.query(Criteria.where("slug").in(SEED_SLUGS)), Movie.class)
+                .stream().map(Movie::getId).toList();
+        if (!movieIds.isEmpty()) {
+            mongo.remove(Query.query(Criteria.where("movieId").in(movieIds)), Showtime.class);
+        }
+        mongo.remove(Query.query(Criteria.where("slug").in(SEED_SLUGS)), Movie.class);
+        mongo.remove(Query.query(Criteria.where("name").in("Sal 1", "Sal 2")), Hall.class);
     }
 
     private Movie movie(String title, String slug, int minutes, AgeRating rating,
