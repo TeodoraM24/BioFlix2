@@ -245,7 +245,7 @@ class ShowtimeServiceTest {
     }
 
     @Test
-    @DisplayName("get of an unknown showtime is 404")
+    @DisplayName("get of an unknown  showtime is 404")
     void get_unknown_notFound() {
         when(showtimes.findById("nope")).thenReturn(Optional.empty());
 

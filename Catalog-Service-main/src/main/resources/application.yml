@@ -34,3 +34,14 @@ mongock:
   migration-scan-package:
     - bioflix.catalog.migration
   transactional: false        # replaces the deprecated transaction-enabled
+
+logging:
+  pattern:
+    level: "%5p [%X{requestId:-}]"
+
+
+cache:
+  type: caffeine
+  cache-names: movies,halls
+  caffeine:
+    spec: maximumSize=500,expireAfterWrite=5m

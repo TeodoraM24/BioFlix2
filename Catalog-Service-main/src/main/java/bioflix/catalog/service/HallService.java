@@ -8,10 +8,13 @@ import bioflix.catalog.exception.NotFoundException;
 import bioflix.catalog.mapper.CatalogMapper;
 import bioflix.catalog.repository.HallRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class HallService {
@@ -35,10 +38,14 @@ public class HallService {
         if (!errors.isEmpty()) {
             throw new BusinessRuleException(String.join("; ", errors));
         }
-        return mapper.toResponse(halls.save(hall));
+        Hall saved = halls.save(hall);
+        log.info("Hall created: id={} name={} capacity={}", saved.getId(), saved.getName(), saved.getCapacity());
+        return mapper.toResponse(saved);
     }
 
-    Hall find(String id) {
+    /** Halls cannot be changed once created, so this is cached without any eviction. */
+    @Cacheable(cacheNames = "halls", key = "#id")
+    public Hall find(String id) {
         return halls.findById(id).orElseThrow(() -> new NotFoundException("Hall", id));
     }
 }

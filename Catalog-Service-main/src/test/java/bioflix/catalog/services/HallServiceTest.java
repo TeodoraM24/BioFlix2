@@ -27,7 +27,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** Unit tests of HallService: the repository is mocked, mapper and validation are the real ones. */
+/** Unit tests of HallServifce: the repository is mocked, mapper and validation are the real ones. */
 @ExtendWith(MockitoExtension.class)
 class HallServiceTest {
 

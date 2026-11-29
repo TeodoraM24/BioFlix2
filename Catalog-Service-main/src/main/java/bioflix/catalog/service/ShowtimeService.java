@@ -15,6 +15,7 @@ import bioflix.catalog.exception.NotFoundException;
 import bioflix.catalog.mapper.CatalogMapper;
 import bioflix.catalog.repository.ShowtimeRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -22,6 +23,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ShowtimeService {
@@ -81,13 +83,17 @@ public class ShowtimeService {
                 .currency(CURRENCY)
                 .status(ShowtimeStatus.SCHEDULED)
                 .build());
+        log.info("Showtime created: id={} movieId={} hallId={} startsAt={}",
+                saved.getId(), saved.getMovieId(), saved.getHallId(), saved.getStartsAt());
         return mapper.toResponse(saved, movie, hall);
     }
 
     public ShowtimeResponse cancel(String id) {
         Showtime showtime = find(id);
         showtime.setStatus(ShowtimeStatus.CANCELLED);
-        return toResponse(showtimes.save(showtime));
+        Showtime saved = showtimes.save(showtime);
+        log.info("Showtime cancelled: id={} movieId={}", saved.getId(), saved.getMovieId());
+        return toResponse(saved);
     }
 
     private void validatePrices(ShowtimeRequest request, Hall hall) {
