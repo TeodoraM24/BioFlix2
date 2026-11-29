@@ -58,7 +58,7 @@ app:
   rabbitmq:
     exchange: cinema.events
     queue: notification-service.events
-    dead-letter-exchange: cinema.events.dlx
+    dead-letter-exchange: notification-service.dlx
     dead-letter-queue: notification-service.events.dlq
   mail:
     from: ${MAIL_FROM:no-reply@bioflix.local}

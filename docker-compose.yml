@@ -1,0 +1,247 @@
+# The whole BioFlix system: one container per service, one database per service, one shared RabbitMQ.
+#
+#   docker compose up --build -d
+#
+#   API (gateway):  http://localhost:8080        the only service published on the host
+#   RabbitMQ UI:    http://localhost:15672       guest / guest
+#   Mailpit:        http://localhost:8025        every e-mail the system sends
+#
+# The services are only reachable inside the Docker network, through the gateway. That is what makes the
+# X-User-Id / X-User-Role headers trustworthy: a client can only reach a service via the gateway, which
+# removes any such headers and sets them from user-service.
+#
+# Dev mode: user-service issues test tokens (POST /api/dev/token) and payment-service does not call Stripe
+# (POST /api/payments/dev/{bookingId}/succeed|fail). See the root README for switching to Auth0 / Stripe.
+#
+# Host ports can be changed if they are taken, e.g. GATEWAY_PORT=8090 docker compose up --build -d
+
+name: bioflix
+
+x-rabbitmq-env: &rabbitmq-env
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_PORT: 5672
+  RABBITMQ_USER: guest
+  RABBITMQ_PASSWORD: guest
+
+x-postgres-healthcheck: &postgres-healthcheck
+  test: ["CMD-SHELL", "pg_isready -U postgres"]
+  interval: 5s
+  timeout: 3s
+  retries: 20
+
+x-mongo-healthcheck: &mongo-healthcheck
+  interval: 5s
+  timeout: 5s
+  retries: 20
+
+services:
+
+  # ---------------------------------------------------------------- shared infrastructure
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    ports:
+      - "${RABBITMQ_UI_PORT:-15672}:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+
+  # ---------------------------------------------------------------- gateway
+
+  gateway-service:
+    build: ./Gateway-Service-main
+    ports:
+      - "${GATEWAY_PORT:-8080}:8080"
+    environment:
+      USER_SERVICE_URL: http://user-service:8081
+      CATALOG_SERVICE_URL: http://catalog-service:8082
+      BOOKING_SERVICE_URL: http://booking-service:8083
+      PAYMENT_SERVICE_URL: http://payment-service:8084
+      TICKET_SERVICE_URL: http://ticket-service:8085
+      NOTIFICATION_SERVICE_URL: http://notification-service:8086
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:3000}
+    depends_on:
+      - user-service
+      - catalog-service
+      - booking-service
+      - payment-service
+      - ticket-service
+      - notification-service
+
+  # ---------------------------------------------------------------- user
+
+  user-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: users_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - user-db-data:/var/lib/postgresql/data
+    healthcheck: *postgres-healthcheck
+
+  user-service:
+    build: ./User-Service-main
+    environment:
+      <<: *rabbitmq-env
+      SPRING_PROFILES_ACTIVE: ${USER_PROFILE-dev}
+      DB_HOST: user-db
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-admin@bioflix.local}
+      AUTH0_DOMAIN: ${AUTH0_DOMAIN:-your-tenant.eu.auth0.com}
+      AUTH0_AUDIENCE: ${AUTH0_AUDIENCE:-https://api.cinema.local}
+    depends_on:
+      user-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # ---------------------------------------------------------------- catalog
+
+  catalog-mongo:
+    image: mongo:8
+    # catalog-service connects on port 27018 (fixed in its application.yml)
+    command: ["mongod", "--port", "27018", "--bind_ip_all"]
+    volumes:
+      - catalog-mongo-data:/data/db
+    healthcheck:
+      <<: *mongo-healthcheck
+      test: ["CMD", "mongosh", "--port", "27018", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+
+  catalog-service:
+    build: ./Catalog-Service-main
+    environment:
+      MONGO_HOST: catalog-mongo
+    depends_on:
+      catalog-mongo:
+        condition: service_healthy
+
+  # ---------------------------------------------------------------- booking
+
+  booking-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: bookings_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - booking-db-data:/var/lib/postgresql/data
+    healthcheck: *postgres-healthcheck
+
+  booking-service:
+    build: ./Booking-Service-main
+    environment:
+      <<: *rabbitmq-env
+      DB_HOST: booking-db
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      CATALOG_GRPC_HOST: catalog-service
+      CATALOG_GRPC_PORT: 9090
+      BOOKING_HOLD_MINUTES: ${BOOKING_HOLD_MINUTES:-15}
+    depends_on:
+      booking-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      catalog-service:
+        condition: service_started
+
+  # ---------------------------------------------------------------- payment
+
+  payment-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: payments_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - payment-db-data:/var/lib/postgresql/data
+    healthcheck: *postgres-healthcheck
+
+  payment-service:
+    build: ./Payment-Service-main
+    environment:
+      <<: *rabbitmq-env
+      DB_HOST: payment-db
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      STRIPE_ENABLED: ${STRIPE_ENABLED:-false}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+    depends_on:
+      payment-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # ---------------------------------------------------------------- ticket
+
+  ticket-mongo:
+    image: mongo:8
+    volumes:
+      - ticket-mongo-data:/data/db
+    healthcheck:
+      <<: *mongo-healthcheck
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+
+  ticket-service:
+    build: ./Ticket-Service-main
+    environment:
+      <<: *rabbitmq-env
+      MONGO_HOST: ticket-mongo
+      TICKET_QR_SECRET: ${TICKET_QR_SECRET:-local-dev-only-secret-change-me-0123456789}
+    depends_on:
+      ticket-mongo:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # ---------------------------------------------------------------- notification
+
+  notification-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: notifications_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - notification-db-data:/var/lib/postgresql/data
+    healthcheck: *postgres-healthcheck
+
+  notification-service:
+    build: ./Notification-Service-main
+    environment:
+      <<: *rabbitmq-env
+      DB_HOST: notification-db
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      MAIL_HOST: mailpit
+      MAIL_PORT: 1025
+      SMS_ENABLED: ${SMS_ENABLED:-false}
+    depends_on:
+      notification-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
+volumes:
+  user-db-data:
+  catalog-mongo-data:
+  booking-db-data:
+  payment-db-data:
+  ticket-mongo-data:
+  notification-db-data:

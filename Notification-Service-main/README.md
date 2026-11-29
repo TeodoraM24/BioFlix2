@@ -100,12 +100,17 @@ Scenarierne kan bruges direkte som black-box-testcases: event ind, forventet mai
 ```
 cinema.events (topic) ──[user.*, booking.confirmed, booking.cancelled, payment.*, ticket.issued]──► notification-service.events
                                                                                                          │ efter retries
-cinema.events.dlx (direct) ◄─────────────────────────────────────────────────────────────────────────────┘
+notification-service.dlx (direct) ◄──────────────────────────────────────────────────────────────────────┘
       └──► notification-service.events.dlq
 ```
 
 `RabbitConfig` deklarerer exchange, kø, bindings og dead-letter-kø ved opstart. Deklarationer i RabbitMQ er
-idempotente, så det er lige meget om producer eller consumer starter først.
+idempotente, så det er lige meget om producer eller consumer starter først. Dead-letter-exchangen har sit eget
+navn, fordi alle services deler én RabbitMQ: Ticket deklarerer `cinema.events.dlx` som *fanout*, og to
+deklarationer af samme navn med forskellig type afvises af RabbitMQ.
+
+Har din lokale RabbitMQ stadig køen fra før (med `cinema.events.dlx`), fejler opstarten med
+`PRECONDITION_FAILED`. Slet køen `notification-service.events` i RabbitMQ UI, eller genstart RabbitMQ-containeren.
 
 ### Tabeller
 | Tabel | Indhold |
