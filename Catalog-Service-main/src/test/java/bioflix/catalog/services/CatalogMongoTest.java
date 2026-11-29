@@ -8,6 +8,7 @@ import bioflix.catalog.entity.ShowtimeStatus;
 import bioflix.catalog.repository.MovieRepository;
 import bioflix.catalog.repository.ShowtimeRepository;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,11 +39,12 @@ class CatalogMongoTest {
     @Autowired
     ShowtimeRepository showtimes;
 
+    @BeforeEach
     @AfterEach
-    void clean() {
-        showtimes.deleteAll();
-        movies.deleteAll();
-    }
+        void clean() {
+            showtimes.deleteAll();
+            movies.deleteAll();
+        }
 
     private Movie movie(String slug) {
         return Movie.builder().title("T").slug(slug).durationMinutes(100)
@@ -79,5 +81,21 @@ class CatalogMongoTest {
         return Showtime.builder().movieId(movieId).hallId("66f000000000000000000001")
                 .startsAt(startsAt).endsAt(startsAt.plusSeconds(7200))
                 .currency("DKK").status(status).build();
+    }
+
+    @Test
+    @DisplayName("findOverlapping finds a scheduled showtime in the same hall and window")
+    void overlappingShowtimeIsFound() {
+        Movie m = movies.save(movie("overlap-check"));
+        String hallId = "66f000000000000000000001";
+        Instant start = Instant.now().plusSeconds(3600);
+        showtimes.save(Showtime.builder().movieId(m.getId()).hallId(hallId)
+                .startsAt(start).endsAt(start.plusSeconds(7200))
+                .currency("DKK").status(ShowtimeStatus.SCHEDULED).build());
+
+        List<Showtime> overlapping = showtimes.findOverlapping(
+                hallId, start.plusSeconds(600), start.plusSeconds(1800));
+
+        assertEquals(1, overlapping.size());
     }
 }

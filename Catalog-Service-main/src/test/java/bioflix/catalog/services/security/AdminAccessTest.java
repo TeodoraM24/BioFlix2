@@ -45,12 +45,12 @@ class AdminAccessTest {
 
     static Stream<Arguments> adminEndpoints() {
         return Stream.of(
-                Arguments.of(HttpMethod.POST, "/movies"),
-                Arguments.of(HttpMethod.PUT, "/movies/" + ID),
-                Arguments.of(HttpMethod.DELETE, "/movies/" + ID),
-                Arguments.of(HttpMethod.POST, "/halls"),
-                Arguments.of(HttpMethod.POST, "/showtimes"),
-                Arguments.of(HttpMethod.POST, "/showtimes/" + ID + "/cancel"));
+                Arguments.of(HttpMethod.POST, "/api/v1/movies"),
+                Arguments.of(HttpMethod.PUT, "/api/v1/movies/" + ID),
+                Arguments.of(HttpMethod.DELETE, "/api/v1/movies/" + ID),
+                Arguments.of(HttpMethod.POST, "/api/v1/halls"),
+                Arguments.of(HttpMethod.POST, "/api/v1/showtimes"),
+                Arguments.of(HttpMethod.POST, "/api/v1/showtimes/" + ID + "/cancel"));
     }
 
     @ParameterizedTest
@@ -101,7 +101,7 @@ class AdminAccessTest {
 
     @Test
     void roleIsNotCaseSensitive() throws Exception {
-        int status = mvc.perform(request(HttpMethod.DELETE, "/movies/" + ID)
+        int status = mvc.perform(request(HttpMethod.DELETE, "/api/v1/movies/" + ID)
                         .header("X-User-Id", USER).header("X-User-Role", "admin"))
                 .andReturn().getResponse().getStatus();
 
@@ -110,8 +110,8 @@ class AdminAccessTest {
 
     @Test
     void readEndpointsArePublic() throws Exception {
-        mvc.perform(get("/movies")).andExpect(status().isOk());
-        mvc.perform(get("/halls")).andExpect(status().isOk());
-        mvc.perform(get("/movies/" + ID + "/showtimes")).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/movies")).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/halls")).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/movies/" + ID + "/showtimes")).andExpect(status().isOk());
     }
 }
