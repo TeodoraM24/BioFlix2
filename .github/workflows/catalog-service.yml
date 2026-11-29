@@ -61,7 +61,7 @@ jobs:
           -Dsonar.host.url=https://sonarcloud.io
           -Dsonar.qualitygate.wait=true
 
-  # 3. Run the Postman collection against a real Catalog + MongoDB (Newman)
+  # 3. Run the Postman collection (REST v1, /api/v1) against a real Catalog + MongoDB (Newman)
   api-tests:
     needs: test
     runs-on: ubuntu-latest
@@ -96,9 +96,9 @@ jobs:
             sleep 2
           done
           echo "Catalog did not start"; cat catalog.log; exit 1
-      - name: Run Postman collection (Newman)
+      - name: Run Postman collection v1 (Newman)
         run: |
-          npx --yes newman run src/main/java/bioflix/catalog/postman/bioflix-catalog-rest.postman_collection.json \
+          npx --yes newman run src/main/java/bioflix/catalog/postman/bioflix-catalog-rest-v1.postman_collection.json \
             -e src/main/java/bioflix/catalog/postman/bioflix-local.postman_environment.json \
             --reporters cli,junit \
             --reporter-junit-export newman-results.xml
