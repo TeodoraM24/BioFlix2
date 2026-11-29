@@ -82,4 +82,20 @@ class CatalogMongoTest {
                 .startsAt(startsAt).endsAt(startsAt.plusSeconds(7200))
                 .currency("DKK").status(status).build();
     }
+
+    @Test
+    @DisplayName("findOverlapping finds a scheduled showtime in the same hall and window")
+    void overlappingShowtimeIsFound() {
+        Movie m = movies.save(movie("overlap-check"));
+        String hallId = "66f000000000000000000001";
+        Instant start = Instant.now().plusSeconds(3600);
+        showtimes.save(Showtime.builder().movieId(m.getId()).hallId(hallId)
+                .startsAt(start).endsAt(start.plusSeconds(7200))
+                .currency("DKK").status(ShowtimeStatus.SCHEDULED).build());
+
+        List<Showtime> overlapping = showtimes.findOverlapping(
+                hallId, start.plusSeconds(600), start.plusSeconds(1800));
+
+        assertEquals(1, overlapping.size());
+    }
 }

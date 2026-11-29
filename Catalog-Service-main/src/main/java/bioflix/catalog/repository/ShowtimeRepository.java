@@ -12,7 +12,7 @@ public interface ShowtimeRepository extends MongoRepository<Showtime, String> {
 
     List<Showtime> findByMovieIdAndStatusAndStartsAtAfterOrderByStartsAtAsc(
             String movieId, ShowtimeStatus status, Instant after);
-
+    boolean existsByMovieId(String movieId);
     /** Finds scheduled showtimes in a hall that overlap the given time window. */
     @Query("{ 'hallId': ?0, 'status': 'SCHEDULED', 'startsAt': { $lt: ?2 }, 'endsAt': { $gt: ?1 } }")
     List<Showtime> findOverlapping(String hallId, Instant start, Instant end);

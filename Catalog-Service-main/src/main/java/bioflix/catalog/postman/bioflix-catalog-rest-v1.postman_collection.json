@@ -1,6 +1,6 @@
 {
   "info": {
-    "name": "BioFlix Catalog REST",
+    "name": "BioFlix Catalog REST v1",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "description": "Run with environment 'BioFlix Local'. Run folders in order (or use the Collection Runner). Needs seeded data (APP_SEED_DATA=true)."
   },
@@ -28,11 +28,13 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{catalogHttp}}/movies",
+              "raw": "{{catalogHttp}}/api/v1/movies",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "movies"
               ]
             }
@@ -56,11 +58,13 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{catalogHttp}}/movies?status=NOW_SHOWING",
+              "raw": "{{catalogHttp}}/api/v1/movies?status=NOW_SHOWING",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "movies"
               ],
               "query": [
@@ -90,11 +94,13 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{catalogHttp}}/movies/{{movieId}}",
+              "raw": "{{catalogHttp}}/api/v1/movies/{{movieId}}",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "movies",
                 "{{movieId}}"
               ]
@@ -118,11 +124,13 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{catalogHttp}}/movies/slug/{{movieSlug}}",
+              "raw": "{{catalogHttp}}/api/v1/movies/slug/{{movieSlug}}",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "movies",
                 "slug",
                 "{{movieSlug}}"
@@ -150,11 +158,13 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{catalogHttp}}/movies/{{movieId}}/showtimes",
+              "raw": "{{catalogHttp}}/api/v1/movies/{{movieId}}/showtimes",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "movies",
                 "{{movieId}}",
                 "showtimes"
@@ -180,11 +190,13 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{catalogHttp}}/showtimes/{{showtimeId}}",
+              "raw": "{{catalogHttp}}/api/v1/showtimes/{{showtimeId}}",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "showtimes",
                 "{{showtimeId}}"
               ]
@@ -211,11 +223,13 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{catalogHttp}}/halls",
+              "raw": "{{catalogHttp}}/api/v1/halls",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "halls"
               ]
             }
@@ -238,11 +252,13 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{catalogHttp}}/halls/{{hallId}}",
+              "raw": "{{catalogHttp}}/api/v1/halls/{{hallId}}",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "halls",
                 "{{hallId}}"
               ]
@@ -289,11 +305,13 @@
               }
             ],
             "url": {
-              "raw": "{{catalogHttp}}/movies",
+              "raw": "{{catalogHttp}}/api/v1/movies",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "movies"
               ]
             },
@@ -338,11 +356,13 @@
               }
             ],
             "url": {
-              "raw": "{{catalogHttp}}/movies",
+              "raw": "{{catalogHttp}}/api/v1/movies",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "movies"
               ]
             },
@@ -387,11 +407,13 @@
               }
             ],
             "url": {
-              "raw": "{{catalogHttp}}/movies",
+              "raw": "{{catalogHttp}}/api/v1/movies",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "movies"
               ]
             },
@@ -436,11 +458,13 @@
               }
             ],
             "url": {
-              "raw": "{{catalogHttp}}/movies/{{movieId}}",
+              "raw": "{{catalogHttp}}/api/v1/movies/{{movieId}}",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "movies",
                 "{{movieId}}"
               ]
@@ -482,11 +506,13 @@
               }
             ],
             "url": {
-              "raw": "{{catalogHttp}}/movies/{{movieId}}",
+              "raw": "{{catalogHttp}}/api/v1/movies/{{movieId}}",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "movies",
                 "{{movieId}}"
               ]
@@ -523,11 +549,13 @@
               }
             ],
             "url": {
-              "raw": "{{catalogHttp}}/halls",
+              "raw": "{{catalogHttp}}/api/v1/halls",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "halls"
               ]
             },
@@ -572,11 +600,13 @@
               }
             ],
             "url": {
-              "raw": "{{catalogHttp}}/showtimes",
+              "raw": "{{catalogHttp}}/api/v1/showtimes",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "showtimes"
               ]
             },
@@ -617,11 +647,13 @@
               }
             ],
             "url": {
-              "raw": "{{catalogHttp}}/showtimes/{{showtimeId}}/cancel",
+              "raw": "{{catalogHttp}}/api/v1/showtimes/{{showtimeId}}/cancel",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "showtimes",
                 "{{showtimeId}}",
                 "cancel"
@@ -646,11 +678,13 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{catalogHttp}}/movies",
+              "raw": "{{catalogHttp}}/api/v1/movies",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "movies"
               ]
             }
@@ -708,11 +742,13 @@
               }
             ],
             "url": {
-              "raw": "{{catalogHttp}}/movies",
+              "raw": "{{catalogHttp}}/api/v1/movies",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "movies"
               ]
             },
@@ -744,11 +780,13 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{catalogHttp}}/movies/{{createdMovieId}}",
+              "raw": "{{catalogHttp}}/api/v1/movies/{{createdMovieId}}",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "movies",
                 "{{createdMovieId}}"
               ]
@@ -786,11 +824,13 @@
               }
             ],
             "url": {
-              "raw": "{{catalogHttp}}/movies/{{createdMovieId}}",
+              "raw": "{{catalogHttp}}/api/v1/movies/{{createdMovieId}}",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "movies",
                 "{{createdMovieId}}"
               ]
@@ -837,11 +877,13 @@
               }
             ],
             "url": {
-              "raw": "{{catalogHttp}}/halls",
+              "raw": "{{catalogHttp}}/api/v1/halls",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "halls"
               ]
             },
@@ -889,11 +931,13 @@
               }
             ],
             "url": {
-              "raw": "{{catalogHttp}}/showtimes",
+              "raw": "{{catalogHttp}}/api/v1/showtimes",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "showtimes"
               ]
             },
@@ -926,11 +970,13 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{catalogHttp}}/movies/{{createdMovieId}}/showtimes",
+              "raw": "{{catalogHttp}}/api/v1/movies/{{createdMovieId}}/showtimes",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "movies",
                 "{{createdMovieId}}",
                 "showtimes"
@@ -973,11 +1019,13 @@
               }
             ],
             "url": {
-              "raw": "{{catalogHttp}}/movies",
+              "raw": "{{catalogHttp}}/api/v1/movies",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "movies"
               ]
             },
@@ -1022,11 +1070,13 @@
               }
             ],
             "url": {
-              "raw": "{{catalogHttp}}/movies",
+              "raw": "{{catalogHttp}}/api/v1/movies",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "movies"
               ]
             },
@@ -1071,11 +1121,13 @@
               }
             ],
             "url": {
-              "raw": "{{catalogHttp}}/movies",
+              "raw": "{{catalogHttp}}/api/v1/movies",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "movies"
               ]
             },
@@ -1107,11 +1159,13 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{catalogHttp}}/movies/{{unknownShowtimeId}}",
+              "raw": "{{catalogHttp}}/api/v1/movies/{{unknownShowtimeId}}",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "movies",
                 "{{unknownShowtimeId}}"
               ]
@@ -1135,11 +1189,13 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{catalogHttp}}/movies/slug/does-not-exist-xyz",
+              "raw": "{{catalogHttp}}/api/v1/movies/slug/does-not-exist-xyz",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "movies",
                 "slug",
                 "does-not-exist-xyz"
@@ -1177,11 +1233,13 @@
               }
             ],
             "url": {
-              "raw": "{{catalogHttp}}/halls",
+              "raw": "{{catalogHttp}}/api/v1/halls",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "halls"
               ]
             },
@@ -1213,11 +1271,13 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{catalogHttp}}/halls/{{unknownShowtimeId}}",
+              "raw": "{{catalogHttp}}/api/v1/halls/{{unknownShowtimeId}}",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "halls",
                 "{{unknownShowtimeId}}"
               ]
@@ -1241,11 +1301,13 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{catalogHttp}}/showtimes/{{unknownShowtimeId}}",
+              "raw": "{{catalogHttp}}/api/v1/showtimes/{{unknownShowtimeId}}",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "showtimes",
                 "{{unknownShowtimeId}}"
               ]
@@ -1295,11 +1357,13 @@
               }
             ],
             "url": {
-              "raw": "{{catalogHttp}}/showtimes",
+              "raw": "{{catalogHttp}}/api/v1/showtimes",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "showtimes"
               ]
             },
@@ -1344,11 +1408,13 @@
               }
             ],
             "url": {
-              "raw": "{{catalogHttp}}/showtimes",
+              "raw": "{{catalogHttp}}/api/v1/showtimes",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "showtimes"
               ]
             },
@@ -1406,11 +1472,13 @@
               }
             ],
             "url": {
-              "raw": "{{catalogHttp}}/showtimes",
+              "raw": "{{catalogHttp}}/api/v1/showtimes",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "showtimes"
               ]
             },
@@ -1428,10 +1496,10 @@
       ]
     },
     {
-      "name": "5 Cleanup",
+      "name": "5 Cleanup and delete rules",
       "item": [
         {
-          "name": "Cancel showtime",
+          "name": "1. Cancel showtime",
           "event": [
             {
               "listen": "test",
@@ -1457,11 +1525,13 @@
               }
             ],
             "url": {
-              "raw": "{{catalogHttp}}/showtimes/{{createdShowtimeId}}/cancel",
+              "raw": "{{catalogHttp}}/api/v1/showtimes/{{createdShowtimeId}}/cancel",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "showtimes",
                 "{{createdShowtimeId}}",
                 "cancel"
@@ -1470,7 +1540,129 @@
           }
         },
         {
-          "name": "Delete movie",
+          "name": "2. Cancelled showtime is still readable (tombstone)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Status is CANCELLED, not 404\", () => pm.expect(pm.response.json().status).to.eql(\"CANCELLED\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{catalogHttp}}/api/v1/showtimes/{{createdShowtimeId}}",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "showtimes",
+                "{{createdShowtimeId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "3. Delete movie that has showtimes -> 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "{{adminRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{catalogHttp}}/api/v1/movies/{{createdMovieId}}",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "movies",
+                "{{createdMovieId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "4. Create movie without showtimes",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"deletableMovieId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "{{adminRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{catalogHttp}}/api/v1/movies",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "movies"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Postman Delete Me {{runId}}\",\n  \"slug\": \"postman-delete-{{runId}}\",\n  \"description\": \"Created by Postman\",\n  \"durationMinutes\": 120,\n  \"ageRating\": \"AGE_11\",\n  \"genres\": [\n    \"Drama\"\n  ],\n  \"originalLanguage\": \"en\",\n  \"releaseDate\": \"2026-12-01\",\n  \"posterUrl\": \"https://example.com/p.jpg\",\n  \"status\": \"NOW_SHOWING\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "5. Delete movie without showtimes -> 204",
           "event": [
             {
               "listen": "test",
@@ -1495,19 +1687,21 @@
               }
             ],
             "url": {
-              "raw": "{{catalogHttp}}/movies/{{createdMovieId}}",
+              "raw": "{{catalogHttp}}/api/v1/movies/{{deletableMovieId}}",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "movies",
-                "{{createdMovieId}}"
+                "{{deletableMovieId}}"
               ]
             }
           }
         },
         {
-          "name": "Deleted movie -> 404",
+          "name": "6. Deleted movie -> 404",
           "event": [
             {
               "listen": "test",
@@ -1523,13 +1717,15 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{catalogHttp}}/movies/{{createdMovieId}}",
+              "raw": "{{catalogHttp}}/api/v1/movies/{{deletableMovieId}}",
               "host": [
                 "{{catalogHttp}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "movies",
-                "{{createdMovieId}}"
+                "{{deletableMovieId}}"
               ]
             }
           }
@@ -1560,6 +1756,10 @@
     },
     {
       "key": "createdShowtimeId",
+      "value": ""
+    },
+    {
+      "key": "deletableMovieId",
       "value": ""
     }
   ]

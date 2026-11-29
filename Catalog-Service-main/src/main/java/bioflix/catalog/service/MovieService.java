@@ -9,6 +9,7 @@ import bioflix.catalog.exception.ConflictException;
 import bioflix.catalog.exception.NotFoundException;
 import bioflix.catalog.mapper.CatalogMapper;
 import bioflix.catalog.repository.MovieRepository;
+import bioflix.catalog.repository.ShowtimeRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -22,6 +23,7 @@ public class MovieService {
     private final MovieRepository movies;
     private final CatalogMapper mapper;
     private final CatalogValidation validation;
+    private final ShowtimeRepository showtimes;
 
     public List<MovieResponse> list(MovieStatus status) {
         List<Movie> result = status == null
@@ -59,7 +61,12 @@ public class MovieService {
     }
 
     public void delete(String id) {
-        movies.delete(find(id));
+        Movie movie = find(id);
+        if (showtimes.existsByMovieId(id)) {
+            throw new ConflictException("Movie " + movie.getSlug()
+                    + " has showtimes and cannot be deleted; they are kept so existing bookings stay valid");
+        }
+        movies.delete(movie);
     }
 
     /** Used by other services in this module, which need the entity. */
