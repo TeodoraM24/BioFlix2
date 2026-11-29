@@ -19,9 +19,11 @@ import java.util.List;
 /**
  * X-User-Id (User service UUID) and X-User-Role (CUSTOMER or ADMIN) are set by the API gateway.
  * Tickets are created and voided only through RabbitMQ events (see BookingEventListener).
+ * <p>
+ * Versioned in the path (/api/v1). A breaking change gets a new controller under /api/v2 while v1 keeps working.
  */
 @RestController
-@RequestMapping("/api/tickets")
+@RequestMapping("/api/v1/tickets")
 public class TicketController {
 
     private static final String USER_ID = "X-User-Id";

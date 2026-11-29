@@ -1,0 +1,54 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ticket-mongo
+  labels:
+    app: bioflix
+    service: ticket-mongo
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate   # single DB pod holding a volume: stop the old one before starting the new one
+  selector:
+    matchLabels:
+      service: ticket-mongo
+  template:
+    metadata:
+      labels:
+        app: bioflix
+        service: ticket-mongo
+    spec:
+      containers:
+        - name: mongo
+          image: mongo:8
+          ports:
+            - containerPort: 27017
+          # The collections and indexes are created by ticket-service itself (Mongock) – the database starts empty
+          volumeMounts:
+            - name: data
+              mountPath: /data/db
+          readinessProbe:
+            exec:
+              command: ["mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: ticket-mongo-pvc
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ticket-mongo-pvc
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi

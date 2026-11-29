@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Findings that SpotBugs reports but that are not problems in this code base. Every exclusion has a reason. -->
+<FindBugsFilter>
+    <!-- Spring injects shared beans through constructors and records hand out their own fields; copying them
+         defensively everywhere would add noise without making anything safer. -->
+    <Match>
+        <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+    </Match>
+    <!-- Spring calls these constructors; a failing constructor just stops the application from starting. -->
+    <Match>
+        <Bug pattern="CT_CONSTRUCTOR_THROW"/>
+    </Match>
+</FindBugsFilter>

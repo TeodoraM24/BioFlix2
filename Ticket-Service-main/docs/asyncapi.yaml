@@ -1,0 +1,311 @@
+asyncapi: 3.0.0
+info:
+  title: Ticket Service events
+  version: 1.0.0
+  description: |
+    Messages that ticket-service consumes and produces on RabbitMQ.
+
+    * All messages go through the topic exchange **cinema.events**. The routing key equals the envelope's `type`.
+    * Every message uses the shared envelope (`eventId`, `type`, `version`, `occurredAt`, `producer`, `correlationId`, `data`).
+    * ticket-service handles each `eventId` once (inbox collection `processed_events`) and publishes through an
+      outbox (`outbox_events`), so delivery is at-least-once and consumers must be idempotent.
+    * Messages that still fail after 5 attempts, or that have no valid envelope, go to the queue
+      **ticket-service.dead-letter** through the fanout exchange **cinema.events.dlx**.
+
+    Event flow: booking-service → `booking.confirmed` → ticket-service → `ticket.issued` → notification-service.
+    `booking.cancelled` → ticket-service voids the tickets (a VALID ticket becomes VOID).
+  license:
+    name: Internal – BioFlix
+defaultContentType: application/json
+
+servers:
+  rabbitmq:
+    host: rabbitmq:5672
+    protocol: amqp
+    protocolVersion: 0.9.1
+    description: Shared broker (Service "rabbitmq" in docker-compose and Kubernetes). Local login guest/guest.
+
+channels:
+  bookingConfirmed:
+    address: booking.confirmed
+    description: Routing key on cinema.events. ticket-service consumes it from the queue ticket-service.booking.confirmed.
+    messages:
+      bookingConfirmed:
+        $ref: '#/components/messages/BookingConfirmed'
+    bindings:
+      amqp:
+        is: routingKey
+        exchange:
+          name: cinema.events
+          type: topic
+          durable: true
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+
+  bookingCancelled:
+    address: booking.cancelled
+    description: Routing key on cinema.events. ticket-service consumes it from the queue ticket-service.booking.cancelled.
+    messages:
+      bookingCancelled:
+        $ref: '#/components/messages/BookingCancelled'
+    bindings:
+      amqp:
+        is: routingKey
+        exchange:
+          name: cinema.events
+          type: topic
+          durable: true
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+
+  ticketIssued:
+    address: ticket.issued
+    description: Routing key on cinema.events. Published by ticket-service, consumed by notification-service.
+    messages:
+      ticketIssued:
+        $ref: '#/components/messages/TicketIssued'
+    bindings:
+      amqp:
+        is: routingKey
+        exchange:
+          name: cinema.events
+          type: topic
+          durable: true
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+
+operations:
+  consumeBookingConfirmed:
+    action: receive
+    channel:
+      $ref: '#/channels/bookingConfirmed'
+    summary: Issue one VALID ticket (with a signed QR token) per booked seat, then queue ticket.issued.
+    description: |
+      Producer: booking-service. Idempotent – a repeated eventId is skipped, and a seat that already has a ticket
+      for the booking is not issued again. If the booking has already been cancelled, no tickets are issued.
+    bindings:
+      amqp:
+        ack: true
+        bindingVersion: 0.3.0
+
+  consumeBookingCancelled:
+    action: receive
+    channel:
+      $ref: '#/channels/bookingCancelled'
+    summary: Void the booking's VALID tickets. Scanned tickets are left as they are.
+    description: |
+      Producer: booking-service. Idempotent and order-independent – the cancellation is remembered
+      (cancelled_bookings), so a booking.confirmed that arrives afterwards issues nothing.
+    bindings:
+      amqp:
+        ack: true
+        bindingVersion: 0.3.0
+
+  publishTicketIssued:
+    action: send
+    channel:
+      $ref: '#/channels/ticketIssued'
+    summary: One event per booking once its tickets exist.
+    description: Consumer – notification-service, which e-mails the tickets with the QR code drawn from qrToken.
+    bindings:
+      amqp:
+        deliveryMode: 2
+        bindingVersion: 0.3.0
+
+components:
+  messages:
+    BookingConfirmed:
+      name: booking.confirmed
+      title: Booking confirmed
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/BookingConfirmedEnvelope'
+      correlationId:
+        $ref: '#/components/correlationIds/bookingCorrelation'
+      examples:
+        - name: twoSeats
+          payload:
+            eventId: 6b1f0c1e-2d0a-4c55-9a43-5d1b7f0e9a21
+            type: booking.confirmed
+            version: 1
+            occurredAt: '2026-10-07T18:42:10Z'
+            producer: booking-service
+            correlationId: d3c0b5a2-1c4e-4f1a-9a43-5d1b7f0e9a21
+            data:
+              bookingId: d3c0b5a2-1c4e-4f1a-9a43-5d1b7f0e9a21
+              userId: a91e44f0-7b2a-4d0c-8d1e-2f3a4b5c6d7e
+              showtimeId: 66f0000000000000000000c7
+              movieTitle: 'Dune: Part Two'
+              hallName: Sal 3
+              startsAt: '2026-10-09T17:30:00Z'
+              seats:
+                - { row: F, number: 7, type: STANDARD, price: 13500 }
+                - { row: F, number: 8, type: STANDARD, price: 13500 }
+
+    BookingCancelled:
+      name: booking.cancelled
+      title: Booking cancelled
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/BookingCancelledEnvelope'
+      correlationId:
+        $ref: '#/components/correlationIds/bookingCorrelation'
+      examples:
+        - name: byCustomer
+          payload:
+            eventId: 0f3e7a1b-5c2d-4e6f-8a9b-1c2d3e4f5a6b
+            type: booking.cancelled
+            version: 1
+            occurredAt: '2026-10-08T09:00:00Z'
+            producer: booking-service
+            correlationId: d3c0b5a2-1c4e-4f1a-9a43-5d1b7f0e9a21
+            data:
+              bookingId: d3c0b5a2-1c4e-4f1a-9a43-5d1b7f0e9a21
+              userId: a91e44f0-7b2a-4d0c-8d1e-2f3a4b5c6d7e
+              reason: USER
+              wasPaid: true
+
+    TicketIssued:
+      name: ticket.issued
+      title: Tickets issued
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/TicketIssuedEnvelope'
+      correlationId:
+        $ref: '#/components/correlationIds/bookingCorrelation'
+      examples:
+        - name: twoTickets
+          payload:
+            eventId: 2a4c6e8f-1b3d-4f5a-9c7e-0d2f4a6c8e1b
+            type: ticket.issued
+            version: 1
+            occurredAt: '2026-10-07T18:42:11Z'
+            producer: ticket-service
+            correlationId: d3c0b5a2-1c4e-4f1a-9a43-5d1b7f0e9a21
+            data:
+              bookingId: d3c0b5a2-1c4e-4f1a-9a43-5d1b7f0e9a21
+              userId: a91e44f0-7b2a-4d0c-8d1e-2f3a4b5c6d7e
+              tickets:
+                - { ticketNumber: TK-7F3K-92QD, row: F, number: 7, qrToken: eyJhbGciOiJIUzI1NiJ9.eyJ0aWNrZXROdW1iZXIiOiJUSy03RjNLLTkyUUQifQ.c2lnbmF0dXJl }
+                - { ticketNumber: TK-2M8R-HV4C, row: F, number: 8, qrToken: eyJhbGciOiJIUzI1NiJ9.eyJ0aWNrZXROdW1iZXIiOiJUSy0yTThSLUhWNEMifQ.c2lnbmF0dXJl }
+
+  correlationIds:
+    bookingCorrelation:
+      description: The bookingId – it flows through the whole purchase (booking → payment → tickets → e-mail).
+      location: $message.payload#/correlationId
+
+  schemas:
+    Envelope:
+      type: object
+      required: [eventId, type, version, occurredAt, producer, data]
+      properties:
+        eventId:
+          type: string
+          format: uuid
+          description: Unique per event. Consumers use it to skip duplicates.
+        type:
+          type: string
+          description: Same as the routing key.
+        version:
+          type: integer
+          const: 1
+        occurredAt:
+          type: string
+          format: date-time
+        producer:
+          type: string
+          examples: [booking-service, ticket-service]
+        correlationId:
+          type: string
+          description: The bookingId.
+
+    BookingConfirmedEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            type:
+              const: booking.confirmed
+            data:
+              $ref: '#/components/schemas/BookingConfirmedData'
+
+    BookingCancelledEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            type:
+              const: booking.cancelled
+            data:
+              $ref: '#/components/schemas/BookingCancelledData'
+
+    TicketIssuedEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            type:
+              const: ticket.issued
+            producer:
+              const: ticket-service
+            data:
+              $ref: '#/components/schemas/TicketIssuedData'
+
+    BookingConfirmedData:
+      type: object
+      description: Unknown extra fields (e.g. totalAmount, currency) are ignored by ticket-service.
+      required: [bookingId, userId, showtimeId, seats]
+      properties:
+        bookingId: { type: string, format: uuid }
+        userId: { type: string, format: uuid }
+        showtimeId: { type: string, description: Catalog ObjectId }
+        movieTitle: { type: string, description: Snapshot copied onto the ticket }
+        hallName: { type: string, description: Snapshot copied onto the ticket }
+        startsAt: { type: string, format: date-time }
+        seats:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/BookedSeat'
+
+    BookedSeat:
+      type: object
+      required: [row, number]
+      properties:
+        row: { type: string, examples: [F] }
+        number: { type: integer, minimum: 1 }
+        type: { type: string, enum: [STANDARD, VIP, WHEELCHAIR] }
+        price: { type: integer, description: øre }
+
+    BookingCancelledData:
+      type: object
+      required: [bookingId]
+      properties:
+        bookingId: { type: string, format: uuid }
+        userId: { type: string, format: uuid }
+        reason: { type: string, enum: [USER, PAYMENT_FAILED, EXPIRED, SHOWTIME_CANCELLED] }
+        wasPaid: { type: boolean }
+
+    TicketIssuedData:
+      type: object
+      required: [bookingId, userId, tickets]
+      properties:
+        bookingId: { type: string, format: uuid }
+        userId: { type: string, format: uuid }
+        tickets:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [ticketNumber, row, number, qrToken]
+            properties:
+              ticketNumber: { type: string, pattern: '^TK-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$' }
+              row: { type: string }
+              number: { type: integer }
+              qrToken:
+                type: string
+                description: HS256-signed { ticketNumber, showtimeId }. This is what the QR code contains.

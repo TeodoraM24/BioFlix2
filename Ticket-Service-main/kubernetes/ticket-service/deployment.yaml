@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ticket-service
+  labels:
+    app: bioflix
+    service: ticket-service
+spec:
+  # Stateless, so it can run several copies (the HPA in hpa.yaml scales between 2 and 5).
+  # Mongock's lock makes sure only one pod runs the database migrations at startup.
+  replicas: 2
+  selector:
+    matchLabels:
+      service: ticket-service
+  template:
+    metadata:
+      labels:
+        app: bioflix
+        service: ticket-service
+      annotations:
+        # Picked up by a Prometheus that uses the common scrape annotations
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /actuator/prometheus
+        prometheus.io/port: "8085"
+    spec:
+      containers:
+        - name: ticket-service
+          # Docker Hub image pushed by .github/workflows/ticket-service.yml (must match DOCKERHUB_USERNAME in CI)
+          image: umairtafail/ticket-service:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8085
+          env:
+            - name: MONGO_HOST
+              value: ticket-mongo
+            # The shared broker from the Infrastructure repo (Service name "rabbitmq")
+            - name: RABBITMQ_HOST
+              value: rabbitmq
+            - name: TICKET_QR_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: ticket-service-secret
+                  key: TICKET_QR_SECRET
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8085
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8085
+            initialDelaySeconds: 45
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 768Mi

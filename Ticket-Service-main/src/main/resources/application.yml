@@ -10,7 +10,7 @@ spring:
 
   data:
     mongodb:
-      auto-index-creation: true
+      auto-index-creation: false   # indexes are created by the Mongock migrations (bioflix.ticket.migration)
 
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
@@ -45,4 +45,17 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true   # /actuator/health/liveness and /readiness for Kubernetes
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+logging:
+  pattern:
+    # Every log line carries the booking's correlationId (and the eventId) while an event is handled,
+    # so one purchase can be followed across services in the log system
+    correlation: "[corr=%X{correlationId:-} event=%X{eventId:-}] "

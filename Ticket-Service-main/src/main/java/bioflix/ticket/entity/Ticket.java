@@ -1,27 +1,21 @@
 package bioflix.ticket.entity;
 
 import org.springframework.data.annotation.Id;
-import org.springframework.data.mongodb.core.index.CompoundIndex;
-import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.time.Instant;
 
 /**
  * One ticket = one booked seat. Self-contained (snapshot of movie, hall and time), so it can be
- * scanned without calling other services.
+ * scanned without calling other services. Indexes: see migration.V001CreateTicketIndexes.
  */
 @Document(collection = "tickets")
-@CompoundIndex(name = "one_ticket_per_booked_seat", def = "{'bookingId': 1, 'seat.row': 1, 'seat.number': 1}", unique = true)
-@CompoundIndex(name = "my_tickets", def = "{'userId': 1, 'startsAt': -1}")
-@CompoundIndex(name = "door_scanning", def = "{'showtimeId': 1, 'status': 1}")
 public class Ticket {
 
     @Id
     private String id;
 
     /** Human-readable and unique, e.g. TK-7F3K-92QD. */
-    @Indexed(unique = true)
     private String ticketNumber;
 
     private String bookingId;    // Booking UUID
@@ -62,7 +56,7 @@ public class Ticket {
     }
 
     public static String qrUrl(String ticketId) {
-        return "/api/tickets/" + ticketId + "/qr";
+        return "/api/v1/tickets/" + ticketId + "/qr";
     }
 
     public void markScanned() {

@@ -9,14 +9,17 @@ Brugere ser kun deres egne billetter – andres giver 404. `ADMIN` ser alle.
 
 | Metode | Sti | Beskrivelse |
 |---|---|---|
-| GET | `/api/tickets/me` | Mine billetter (nyeste forestilling først) |
-| GET | `/api/tickets/booking/{bookingId}` | Billetter for en booking |
-| GET | `/api/tickets/{id}` | Én billet |
-| GET | `/api/tickets/{id}/qr` | QR-kode som PNG (tegnes ud fra `qrToken`) |
-| POST | `/api/tickets/scan` | Scanning ved indgangen. Body `{"qrToken":"…","showtimeId":"…"}` (`showtimeId` valgfri). Kun `ADMIN` |
+| GET | `/api/v1/tickets/me` | Mine billetter (nyeste forestilling først) |
+| GET | `/api/v1/tickets/booking/{bookingId}` | Billetter for en booking |
+| GET | `/api/v1/tickets/{id}` | Én billet |
+| GET | `/api/v1/tickets/{id}/qr` | QR-kode som PNG (tegnes ud fra `qrToken`) |
+| POST | `/api/v1/tickets/scan` | Scanning ved indgangen. Body `{"qrToken":"…","showtimeId":"…"}` (`showtimeId` valgfri). Kun `ADMIN` |
 
 Scanning: ugyldig/forfalsket QR → 400, ikke admin → 403, ukendt billet → 404, billet der er `SCANNED`/`VOID` eller til en anden forestilling → 409.
 Billetter oprettes og annulleres **kun** via events – der er ingen REST-endpoint til det.
+
+- **Swagger/OpenAPI:** http://localhost:8085/swagger-ui.html (spec: `/v3/api-docs`).
+- **API-versionering:** versionen står i stien (`/api/v1`). En ændring der bryder klienter får en ny controller under `/api/v2`, mens `v1` bliver ved med at virke indtil klienterne er flyttet.
 
 ## Billetten
 ```json
@@ -31,10 +34,22 @@ Billetter oprettes og annulleres **kun** via events – der er ingen REST-endpoi
 ```
 - **Status:** `VALID` → `SCANNED` (ved døren) eller `VALID` → `VOID` (booking annulleret). Scannede billetter røres ikke ved annullering.
 - **QR-koden** indeholder `qrToken`: en HS256-signeret token over `{ticketNumber, showtimeId}`. Den kan ikke forfalskes uden hemmeligheden (`TICKET_QR_SECRET`). `qrToken` vises ikke i REST-svarene – kun som billede via `qrUrl` og i `ticket.issued`.
-- **Indexes:** `ticketNumber` unik, `{bookingId, seat.row, seat.number}` unik, `{userId, startsAt}`, `{showtimeId, status}`.
+- **Indexes:** `ticketNumber` unik, `{bookingId, seat.row, seat.number}` unik, `{userId, startsAt}`, `{showtimeId, status}`. Oprettes af migrationerne (se *Databasemigrationer*).
 - **Genbooking:** en annulleret billet blokerer ikke sædet – en ny booking kan få billet til samme sæde. Det er Booking-servicen der forhindrer dobbeltbooking.
 
+## Databasemigrationer
+Databasen versioneres med **Mongock** (`bioflix.ticket.migration`). Ved opstart køres de change units der ikke er kørt endnu, i rækkefølge, og de registreres i `mongockChangeLog`. `mongockLock` sørger for at kun én pod migrerer ad gangen.
+
+| Change unit | Hvad |
+|---|---|
+| `V001CreateTicketIndexes` | De fire indexes på `tickets` fra datamodellen |
+| `V002CreateOutboxIndexes` | `eventId` unik, én event pr. booking, og index til relayets "hvad er ikke sendt?" |
+
+En ny ændring = en ny klasse `V003…` med `@ChangeUnit(order = "003")`. Kørte change units må ikke ændres. Spring's automatiske index-oprettelse er slået fra, så migrationerne er den eneste kilde.
+
 ## Events
+Beskrevet i **AsyncAPI**: [`docs/asyncapi.yaml`](docs/asyncapi.yaml) (kanaler, beskedformater, producenter og forbrugere). Valideres i CI.
+
 Alle beskeder på topic exchange `cinema.events` bruger samme envelope; routing key = `type`:
 ```json
 { "eventId": "6b1f0c1e-…", "type": "booking.confirmed", "version": 1, "occurredAt": "2026-10-07T18:42:10Z",
@@ -56,6 +71,26 @@ Ukendte felter ignoreres. En besked uden gyldig envelope sendes direkte til `tic
 ### Afvigelser fra datamodellen (bevidste)
 - **Rækkefølgen i inbox.** Modellen siger "indsæt eventId først i samme transaktion". MongoDB har kun transaktioner på et replica set, så `eventId` gemmes *efter* handleren er lykkedes. Går servicen ned midt i, bliver eventet leveret igen og håndteret igen – det er sikkert, fordi indexet pr. booket sæde og "én `ticket.issued` pr. booking" gør handleren idempotent.
 - **`cancelled_bookings`** (ekstra collection). `booking.confirmed` og `booking.cancelled` ligger i hver sin kø og kan komme i forkert rækkefølge. Kommer annulleringen først, huskes den her, så en sen bekræftelse ikke udsteder billetter.
+
+## Monitorering og logning
+- **Metrics:** `/actuator/prometheus` (Micrometer), tagget med `application="ticket-service"` – bl.a. HTTP-, JVM-, MongoDB- og RabbitMQ-metrics. Podderne har `prometheus.io/*`-annotations, så Prometheus kan finde dem.
+- **Health:** `/actuator/health`, og til Kubernetes `/actuator/health/liveness` og `/actuator/health/readiness`.
+- **Logs:** mens et event håndteres, har hver loglinje `[corr=<bookingId> event=<eventId>]`. `correlationId` er det samme i alle services, så ét køb kan følges på tværs i log-systemet.
+
+## Kubernetes
+Manifester i [`kubernetes/`](kubernetes) – samme opbygning som de andre services:
+
+| Fil | Indhold |
+|---|---|
+| `ticket-mongo/deployment.yaml`, `service.yaml` | MongoDB 8 med en PVC på 1 Gi (kun intern `ClusterIP`) |
+| `ticket-service/deployment.yaml`, `service.yaml` | 2 replicas, liveness/readiness-probes, Prometheus-annotations |
+| `ticket-service/hpa.yaml` | Autoskalering 2–5 pods ved 70 % CPU (kræver metrics-server) |
+| `ticket-service/secret.yaml` | `TICKET_QR_SECRET` – kun til det lokale cluster |
+
+```bash
+kubectl apply -f kubernetes/ticket-mongo -f kubernetes/ticket-service
+```
+Forudsætter den fælles RabbitMQ (Service `rabbitmq`) fra infrastrukturen. Image'et `umairtafail/ticket-service:latest` pushes af CI.
 
 ## Kør med Docker Compose
 Starter ticket-service, MongoDB og RabbitMQ i containere (bygger image'et ud fra `Dockerfile`):
@@ -108,12 +143,15 @@ Alle tests følger **Arrange / Act / Assert** med en kommentar over hver del.
 | `mvn test` | Unit tests (`*Test`) – hurtige, ingen Docker |
 | `mvn verify` | Unit tests + integrationstesten `TicketFlowIT` (`*IT`), som starter MongoDB og RabbitMQ med Testcontainers – Docker skal køre |
 
-`TicketFlowIT` sender events som rå JSON (præcis som de andre services vil gøre), så den tjekker også event-kontrakten.
+`TicketFlowIT` sender events som rå JSON (præcis som de andre services vil gøre), så den tjekker også event-kontrakten. Den tjekker desuden at migrationerne har kørt, og at `/actuator/prometheus` virker.
+
+**Statisk analyse:** `mvn verify` kører også **SpotBugs** med **FindSecBugs** (sikkerhedsregler) og fejler ved fund. Bevidste undtagelser – hver med en begrundelse – står i [`spotbugs-exclude.xml`](spotbugs-exclude.xml). **JaCoCo** laver en dækningsrapport i `target/site/jacoco`.
 
 ## CI/CD
-GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) kører ved hvert push til `main`, ved pull requests og manuelt:
-1. **Unit tests** – `mvn test`. Testrapporterne gemmes som artifact (`unit-test-reports`).
-2. **Build jar** – kun hvis testene er grønne: `mvn package`, og jar-filen gemmes som artifact (`ticket-service-jar`).
-3. **Build Docker image** – kun hvis testene er grønne: tjekker at `Dockerfile` kan bygges. Image'et bliver ikke pushet nogen steder endnu.
+GitHub Actions ([`.github/workflows/ticket-service.yml`](../.github/workflows/ticket-service.yml) i roden af monorepoet) kører når noget i `Ticket-Service-main/` ændres – ved push til `main`, ved pull requests og manuelt:
+1. **Tests and static analysis** – `mvn verify`: unit tests, integrationstests, SpotBugs/FindSecBugs og JaCoCo. Rapporterne gemmes som artifact (`ticket-service-reports`).
+2. **Validate AsyncAPI** – validerer `docs/asyncapi.yaml`.
+3. **Validate Kubernetes manifests** – kubeconform tjekker `kubernetes/` mod Kubernetes' skemaer.
+4. **Build and push image** – kun på `main` og kun hvis 1–3 er grønne: bygger image'et og pusher `ticket-service:latest` og `ticket-service:<commit>` til Docker Hub (secrets `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN`, de samme som de andre services bruger).
 
-Integrationstesten er ikke med i pipelinen; kør den lokalt med `mvn verify`.
+Fejler et trin, fejler pipelinen.

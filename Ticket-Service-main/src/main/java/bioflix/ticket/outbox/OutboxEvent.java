@@ -1,8 +1,6 @@
 package bioflix.ticket.outbox;
 
 import org.springframework.data.annotation.Id;
-import org.springframework.data.mongodb.core.index.CompoundIndex;
-import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.time.Instant;
@@ -10,16 +8,14 @@ import java.time.Instant;
 /**
  * Outbox: events waiting to be published to RabbitMQ by {@link OutboxRelay}.
  * payload is the full envelope as JSON. One ticket.issued per booking (unique eventType + aggregateId).
+ * Indexes: see migration.V002CreateOutboxIndexes.
  */
 @Document(collection = "outbox_events")
-@CompoundIndex(name = "one_event_per_aggregate", def = "{'eventType': 1, 'aggregateId': 1}", unique = true)
-@CompoundIndex(name = "unpublished", def = "{'publishedAt': 1, 'createdAt': 1}")
 public class OutboxEvent {
 
     @Id
     private String id;
 
-    @Indexed(unique = true)
     private String eventId;
 
     private String eventType;     // also the routing key

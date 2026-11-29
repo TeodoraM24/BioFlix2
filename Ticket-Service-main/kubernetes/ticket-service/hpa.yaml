@@ -1,0 +1,26 @@
+# Autoscaling: more pods when CPU goes above 70 % of the request (needs metrics-server in the cluster).
+# Each pod is also a RabbitMQ consumer, so more pods also means faster ticket issuing when bookings pile up.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ticket-service
+  labels:
+    app: bioflix
+    service: ticket-service
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ticket-service
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300   # don't remove pods the moment a rush ends

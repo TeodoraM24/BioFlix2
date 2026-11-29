@@ -19,10 +19,13 @@ import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mongodb.MongoDBContainer;
@@ -33,18 +36,23 @@ import tools.jackson.databind.json.JsonMapper;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.awaitility.Awaitility.await;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * Integration test (run by {@code mvn verify}, not {@code mvn test}): real MongoDB + RabbitMQ in Docker.
  * Events are sent as raw JSON, exactly as another service would send them, so this also checks the event contract.
  */
 @SpringBootTest
+@AutoConfigureMockMvc
 @Testcontainers
 @TestPropertySource(properties = {
         "spring.rabbitmq.listener.simple.retry.initial-interval=100ms",
@@ -70,6 +78,7 @@ class TicketFlowIT {
     @Autowired TicketRepository ticketRepository;
     @Autowired MongoTemplate mongoTemplate;
     @Autowired JsonMapper jsonMapper;
+    @Autowired MockMvc mvc;
 
     @BeforeEach
     void setUp() {
@@ -269,5 +278,36 @@ class TicketFlowIT {
 
         // Assert
         assertThat(thrown).isInstanceOf(DuplicateKeyException.class);
+    }
+
+    @Test
+    void migrationsHaveRunAndCreatedTheDesignIndexes() {
+        // Arrange
+        List<String> expected = List.of("ticketNumber", "one_ticket_per_booked_seat", "my_tickets", "door_scanning");
+
+        // Act
+        List<String> indexNames = new ArrayList<>();
+        mongoTemplate.getCollection("tickets").listIndexes().forEach(i -> indexNames.add(i.getString("name")));
+        List<String> appliedChangeUnits = new ArrayList<>();
+        mongoTemplate.getCollection("mongockChangeLog").find(new Document("state", "EXECUTED"))
+                .forEach(d -> appliedChangeUnits.add(d.getString("changeId")));
+
+        // Assert
+        assertThat(indexNames).containsAll(expected);
+        assertThat(appliedChangeUnits).contains("v001-create-ticket-indexes", "v002-create-outbox-indexes");
+    }
+
+    @Test
+    void prometheusMetricsAreExposed() throws Exception {
+        // Arrange
+        var request = get("/actuator/prometheus");
+
+        // Act
+        ResultActions response = mvc.perform(request);
+
+        // Assert
+        response.andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("application=\"ticket-service\"")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("rabbitmq")));
     }
 }

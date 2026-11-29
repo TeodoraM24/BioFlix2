@@ -3,6 +3,7 @@ package bioflix.ticket.inbox;
 import bioflix.ticket.messaging.EventEnvelope;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
@@ -27,15 +28,18 @@ public class ProcessedEventService {
 
     public void runOnce(EventEnvelope<?> event, Runnable handler) {
         String eventId = event.eventId().toString();
-        if (repository.existsById(eventId)) {
-            log.info("Event {} ({}) already processed – skipping", eventId, event.type());
-            return;
-        }
-        handler.run();
-        try {
-            repository.insert(new ProcessedEvent(eventId, event.type()));
-        } catch (DuplicateKeyException ex) {
-            // Handled concurrently by another consumer – fine, the handler is idempotent
+        try (MDC.MDCCloseable c = MDC.putCloseable("correlationId", event.correlationId());
+             MDC.MDCCloseable e = MDC.putCloseable("eventId", eventId)) {
+            if (repository.existsById(eventId)) {
+                log.info("Event {} ({}) already processed – skipping", eventId, event.type());
+                return;
+            }
+            handler.run();
+            try {
+                repository.insert(new ProcessedEvent(eventId, event.type()));
+            } catch (DuplicateKeyException ex) {
+                // Handled concurrently by another consumer – fine, the handler is idempotent
+            }
         }
     }
 }

@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ticket-service
+  labels:
+    app: bioflix
+    service: ticket-service
+spec:
+  # Internal only: the API gateway reaches it as http://ticket-service:8085 inside the cluster
+  type: ClusterIP
+  selector:
+    service: ticket-service
+  ports:
+    - name: http
+      port: 8085
+      targetPort: 8085
