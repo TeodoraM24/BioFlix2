@@ -8,6 +8,7 @@ import bioflix.catalog.entity.ShowtimeStatus;
 import bioflix.catalog.repository.MovieRepository;
 import bioflix.catalog.repository.ShowtimeRepository;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,11 +39,12 @@ class CatalogMongoTest {
     @Autowired
     ShowtimeRepository showtimes;
 
+    @BeforeEach
     @AfterEach
-    void clean() {
-        showtimes.deleteAll();
-        movies.deleteAll();
-    }
+        void clean() {
+            showtimes.deleteAll();
+            movies.deleteAll();
+        }
 
     private Movie movie(String slug) {
         return Movie.builder().title("T").slug(slug).durationMinutes(100)

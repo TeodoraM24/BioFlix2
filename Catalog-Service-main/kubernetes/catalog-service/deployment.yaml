@@ -30,8 +30,6 @@ spec:
             - name: SPRING_MONGODB_URI
               value: mongodb://catalog-mongo:27017/catalog_db
             # Inserts demo movies/halls/showtimes if the database is empty
-            - name: APP_SEED_DATA
-              value: "true"
           readinessProbe:
             httpGet:
               path: /actuator/health
