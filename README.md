@@ -72,7 +72,7 @@ ANNA=$(curl -s -X POST localhost:8080/api/dev/token -H 'Content-Type: applicatio
 
 | Test | Kommando | Forventet |
 |---|---|---|
-| Film uden login | `curl localhost:8080/movies` | `200`, demo-film |
+| Film uden login | `curl localhost:8080/api/v1/movies` | `200`, demo-film |
 | Bookinger uden login | `curl -i localhost:8080/api/bookings/me` | `401` fra gatewayen |
 | Bookinger med login | `curl -H "Authorization: Bearer $ANNA" localhost:8080/api/bookings/me` | `200`, `[]` |
 | Forfalsket admin | `curl -i -H "Authorization: Bearer $ANNA" -H 'X-User-Role: ADMIN' localhost:8080/api/notifications` | `403` |

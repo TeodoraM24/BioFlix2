@@ -33,9 +33,39 @@ jobs:
           cache-dependency-path: User-Service-main/pom.xml
       - run: mvn -B verify
 
+  # SonarCloud project key: teodoram24_user-service. Repo secret: SONAR_TOKEN
+  static-analysis:
+    needs: test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: User-Service-main
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: User-Service-main/pom.xml
+      - name: SonarCloud scan
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: >
+          mvn -B verify
+          org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
+          -Dsonar.projectKey=teodoram24_user-service
+          -Dsonar.projectName=user-service
+          -Dsonar.organization=teodoram24
+          -Dsonar.host.url=https://sonarcloud.io
+          -Dsonar.qualitygate.wait=true
+          -Dsonar.coverage.exclusions='**/UserServiceApplication.java,**/config/**,**/dto/**'
+
   # Repo secrets: DOCKERHUB_USERNAME and DOCKERHUB_TOKEN
   build-push-image:
-    needs: test
+    needs: [test, static-analysis]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:

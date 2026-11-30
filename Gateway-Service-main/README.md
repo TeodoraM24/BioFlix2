@@ -32,13 +32,13 @@ For at det er sikkert, må de andre services **ikke kunne nås udefra**. I compo
 | Sti | Service | Login |
 |---|---|---|
 | `/api/users/**`, `/api/auth/**`, `/api/dev/**` | user (8081) | `none`: user-service validerer selv tokenet |
-| `GET /movies/**`, `/halls/**`, `/showtimes/**` | catalog (8082) | `optional`: headers sættes kun, hvis der er et token |
-| Andre metoder på `/movies/**`, `/halls/**`, `/showtimes/**` | catalog (8082) | `required`: catalog kræver derefter `ADMIN` |
+| `GET /api/v1/movies/**`, `/api/v1/halls/**`, `/api/v1/showtimes/**` | catalog (8082) | `optional`: headers sættes kun, hvis der er et token |
+| Andre metoder på de samme stier | catalog (8082) | `required`: catalog kræver derefter `ADMIN` |
 | `GET /api/bookings/showtimes/{id}/seats` | booking (8083) | `optional`: sædekortet er offentligt |
 | `/api/bookings/**` | booking (8083) | `required` |
 | `/api/payments/webhook/**` | payment (8084) | `none`: Stripe kalder, beskyttet af `Stripe-Signature` |
 | `/api/payments/**` | payment (8084) | `required` |
-| `/api/tickets/**` | ticket (8085) | `required` |
+| `/api/v1/tickets/**` | ticket (8085) | `required` |
 | `/api/notifications/**` | notification (8086) | `required` |
 
 Ruterne står i `src/main/resources/application.yml`. `metadata.auth` styrer login-kravet, og mangler den, er
@@ -82,6 +82,6 @@ ANNA=$(curl -s -X POST localhost:8080/api/dev/token -H 'Content-Type: applicatio
 | Uden token | `curl -i localhost:8080/api/bookings/me` | `401` fra gatewayen |
 | Ugyldigt token | `curl -i -H 'Authorization: Bearer x' localhost:8080/api/bookings/me` | `401` fra user-service |
 | Gyldigt token | `curl -i -H "Authorization: Bearer $ANNA" localhost:8080/api/bookings/me` | `200`, Annas bookinger |
-| Forfalsket admin | `curl -i -H 'X-User-Role: ADMIN' -H 'X-User-Id: 00000000-0000-0000-0000-000000000000' -X POST localhost:8080/movies` | `401`: headers fjernes, og der mangler token |
-| Catalog uden login | `curl -i localhost:8080/movies` | `200` |
+| Forfalsket admin | `curl -i -H 'X-User-Role: ADMIN' -H 'X-User-Id: 00000000-0000-0000-0000-000000000000' -X POST localhost:8080/api/v1/movies` | `401`: headers fjernes, og der mangler token |
+| Catalog uden login | `curl -i localhost:8080/api/v1/movies` | `200` |
 | user-service stoppet | samme kald som "Gyldigt token" | `503` |
