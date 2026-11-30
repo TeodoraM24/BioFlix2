@@ -7,6 +7,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.io.IOException;
+import java.util.concurrent.TimeoutException;
+
 /**
  * The serverless e-mail function. KEDA starts it as a Kubernetes Job when notification-service.email-jobs has
  * messages; it sends them, reports each result to notification-service.email-results and exits when the queue
@@ -31,7 +34,7 @@ public final class EmailFunction {
         }
     }
 
-    public static QueueWorker.Summary run(Config config) throws Exception {
+    public static QueueWorker.Summary run(Config config) throws IOException, InterruptedException, TimeoutException {
         JsonMapper jsonMapper = JsonMapper.builder().build();
         Mailer mailer = new SmtpMailer(config.mailHost(), config.mailPort(), config.mailUser(), config.mailPassword(),
                 config.mailFrom());

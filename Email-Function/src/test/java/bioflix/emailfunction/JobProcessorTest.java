@@ -47,11 +47,13 @@ class JobProcessorTest {
     void unreadableJobsAreInvalid() {
         JobProcessor processor = processor(j -> "id");
 
-        assertThatThrownBy(() -> processor.parse(bytes("hello"))).isInstanceOf(InvalidJobException.class);
-        assertThatThrownBy(() -> processor.parse(bytes("{\"to\":\"a@b.dk\",\"subject\":\"x\"}")))
-                .isInstanceOf(InvalidJobException.class);
-        assertThatThrownBy(() -> processor.parse(bytes("{\"jobId\":\"%s\",\"subject\":\"x\"}".formatted(JOB))))
-                .isInstanceOf(InvalidJobException.class);
+        byte[] notJson = bytes("hello");
+        byte[] noJobId = bytes("{\"to\":\"a@b.dk\",\"subject\":\"x\"}");
+        byte[] noRecipient = bytes("{\"jobId\":\"%s\",\"subject\":\"x\"}".formatted(JOB));
+
+        assertThatThrownBy(() -> processor.parse(notJson)).isInstanceOf(InvalidJobException.class);
+        assertThatThrownBy(() -> processor.parse(noJobId)).isInstanceOf(InvalidJobException.class);
+        assertThatThrownBy(() -> processor.parse(noRecipient)).isInstanceOf(InvalidJobException.class);
     }
 
     @Test

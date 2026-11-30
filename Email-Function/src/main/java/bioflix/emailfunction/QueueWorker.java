@@ -7,6 +7,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.io.IOException;
+import java.util.concurrent.TimeoutException;
+
 /**
  * Takes jobs off the queue one at a time until it is empty (or maxJobs is reached), then returns – the function
  * exits and KEDA starts a new job when more e-mails arrive.
@@ -39,7 +42,7 @@ public class QueueWorker {
         this.maxJobs = maxJobs;
     }
 
-    public Summary drain(Channel channel) throws Exception {
+    public Summary drain(Channel channel) throws IOException, InterruptedException, TimeoutException {
         channel.confirmSelect();
         int sent = 0;
         int failed = 0;
@@ -74,7 +77,8 @@ public class QueueWorker {
         return new Summary(sent, failed, rejected);
     }
 
-    private void publishResult(Channel channel, EmailResult result, String correlationId) throws Exception {
+    private void publishResult(Channel channel, EmailResult result, String correlationId)
+            throws IOException, InterruptedException, TimeoutException {
         AMQP.BasicProperties properties = new AMQP.BasicProperties.Builder()
                 .contentType("application/json")
                 .deliveryMode(2)

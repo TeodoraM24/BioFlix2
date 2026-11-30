@@ -28,7 +28,7 @@ class EmailJobTest {
         assertThat(a).isNotEqualTo(new EmailJob.Attachment("billet.png", "image/png", new byte[]{1, 2, 4}))
                 .isNotEqualTo(new EmailJob.Attachment("andet.png", "image/png", new byte[]{1, 2, 3}))
                 .isNotEqualTo(new EmailJob.Attachment("billet.png", "image/jpeg", new byte[]{1, 2, 3}))
-                .isNotEqualTo("billet.png");
+                .isNotEqualTo(null);
     }
 
     @Test

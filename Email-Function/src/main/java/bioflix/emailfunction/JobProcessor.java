@@ -1,5 +1,6 @@
 package bioflix.emailfunction;
 
+import jakarta.mail.MessagingException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.core.JacksonException;
@@ -52,7 +53,7 @@ public class JobProcessor {
                 log.info("Sent job {} to {} (attempt {}, correlationId {})", job.jobId(), job.to(), attempt,
                         job.correlationId());
                 return EmailResult.sent(job.jobId(), providerMessageId, attempt);
-            } catch (Exception ex) {
+            } catch (MessagingException | RuntimeException ex) {
                 lastError = describe(ex);
                 log.warn("Attempt {}/{} for job {} failed: {}", attempt, maxAttempts, job.jobId(), lastError);
                 if (attempt < maxAttempts) {

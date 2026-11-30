@@ -5,6 +5,7 @@ import bioflix.notification.service.RenderedMessage;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -28,7 +29,7 @@ class AttachmentEqualityTest {
         assertThat(a).isNotEqualTo(new RenderedMessage.Attachment("billet.png", "image/png", new byte[]{1, 2, 4}))
                 .isNotEqualTo(new RenderedMessage.Attachment("andet.png", "image/png", new byte[]{1, 2, 3}))
                 .isNotEqualTo(new RenderedMessage.Attachment("billet.png", "image/jpeg", new byte[]{1, 2, 3}))
-                .isNotEqualTo("billet.png");
+                .isNotEqualTo(null);
     }
 
     @Test
@@ -39,16 +40,13 @@ class AttachmentEqualityTest {
     }
 
     @Test
-    void jobAttachmentsCompareByContent() {
-        var a = new EmailJob.Attachment("billet.png", "image/png", new byte[]{9, 8});
-        var b = new EmailJob.Attachment("billet.png", "image/png", new byte[]{9, 8});
+    void jobsWithTheSameAttachmentBytesAreEqual() {
+        UUID id = UUID.randomUUID();
+        var a = new EmailJob(id, "a@b.dk", "s", "b",
+                List.of(new RenderedMessage.Attachment("billet.png", "image/png", new byte[]{9, 8})), "c");
+        var b = new EmailJob(id, "a@b.dk", "s", "b",
+                List.of(new RenderedMessage.Attachment("billet.png", "image/png", new byte[]{9, 8})), "c");
 
-        assertThat(a).isEqualTo(b).hasSameHashCodeAs(b)
-                .isNotEqualTo(new EmailJob.Attachment("billet.png", "image/png", new byte[]{9}))
-                .isNotEqualTo(new EmailJob.Attachment("billet.png", "text/plain", new byte[]{9, 8}))
-                .isNotEqualTo(new EmailJob.Attachment("andet.png", "image/png", new byte[]{9, 8}))
-                .isNotEqualTo(null);
-        assertThat(a).hasToString("Attachment[filename=billet.png, contentType=image/png, 2 bytes]");
-        assertThat(new EmailJob.Attachment("x", "y", null).toString()).endsWith("0 bytes]");
+        assertThat(a).isEqualTo(b).hasSameHashCodeAs(b);
     }
 }

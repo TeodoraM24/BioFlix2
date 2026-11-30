@@ -18,6 +18,8 @@ import java.util.Properties;
 /** SMTP: Mailpit locally, Postmark / Amazon SES in production (both speak SMTP). */
 public class SmtpMailer implements Mailer {
 
+    private static final String UTF_8 = "UTF-8";
+
     private final Session session;
     private final String from;
 
@@ -48,16 +50,16 @@ public class SmtpMailer implements Mailer {
         MimeMessage message = new MimeMessage(session);
         message.setFrom(new InternetAddress(from));
         message.setRecipients(Message.RecipientType.TO, InternetAddress.parse(job.to()));
-        message.setSubject(job.subject(), "UTF-8");
+        message.setSubject(job.subject(), UTF_8);
         // Lets the provider / support find the notification row this e-mail belongs to
         message.setHeader("X-BioFlix-Notification-Id", String.valueOf(job.jobId()));
 
         if (job.attachments().isEmpty()) {
-            message.setText(job.body(), "UTF-8");
+            message.setText(job.body(), UTF_8);
         } else {
             MimeMultipart multipart = new MimeMultipart();
             MimeBodyPart text = new MimeBodyPart();
-            text.setText(job.body(), "UTF-8");
+            text.setText(job.body(), UTF_8);
             multipart.addBodyPart(text);
             for (EmailJob.Attachment attachment : job.attachments()) {
                 MimeBodyPart part = new MimeBodyPart();

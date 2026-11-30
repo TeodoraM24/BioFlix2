@@ -27,10 +27,10 @@ public record EmailJob(
 
         @Override
         public boolean equals(Object o) {
-            return o instanceof Attachment other
-                    && Objects.equals(filename, other.filename)
-                    && Objects.equals(contentType, other.contentType)
-                    && Arrays.equals(content, other.content);
+            return o instanceof Attachment(String otherName, String otherType, byte[] otherContent)
+                    && Objects.equals(filename, otherName)
+                    && Objects.equals(contentType, otherType)
+                    && Arrays.equals(content, otherContent);
         }
 
         @Override

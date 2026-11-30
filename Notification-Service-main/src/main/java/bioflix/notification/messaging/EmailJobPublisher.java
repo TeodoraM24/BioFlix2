@@ -29,10 +29,7 @@ public class EmailJobPublisher {
     }
 
     public void publish(UUID jobId, String to, RenderedMessage message, String correlationId) {
-        EmailJob job = new EmailJob(jobId, to, message.subject(), message.body(),
-                message.attachments().stream()
-                        .map(a -> new EmailJob.Attachment(a.filename(), a.contentType(), a.content()))
-                        .toList(),
+        EmailJob job = new EmailJob(jobId, to, message.subject(), message.body(), message.attachments(),
                 correlationId);
 
         MessageProperties properties = new MessageProperties();
