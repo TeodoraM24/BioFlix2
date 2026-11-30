@@ -7,7 +7,7 @@ import react from '@vitejs/plugin-react';
 // and skipping the proxy works too.
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
-  const gateway = env.GATEWAY_URL || 'http://localhost:8080';
+  const gateway = env.GATEWAY_URL || 'http://localhost:8090';
 
   return {
     plugins: [react()],
