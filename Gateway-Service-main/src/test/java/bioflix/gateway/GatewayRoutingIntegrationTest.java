@@ -26,7 +26,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Starts the real gateway with its real route table in front of two small HTTP stubs:
  * a fake user-service (/api/v1/auth/validate) and an echo backend that reports what it received.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "management.prometheus.metrics.export.enabled=true")
 class GatewayRoutingIntegrationTest {
 
     private static final String ANNA = "a91e44f0-1111-4c55-9a43-5d1b7f0e9a21";
@@ -146,6 +147,16 @@ class GatewayRoutingIntegrationTest {
     @Test
     void unknownPathIs404() throws Exception {
         assertThat(send("GET", "/api/nothing-here", "Bearer good", false).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void prometheusMetricsAreExposed() throws Exception {
+        send("GET", "/api/v1/movies", null, false);
+
+        HttpResponse<String> metrics = send("GET", "/actuator/prometheus", null, false);
+
+        assertThat(metrics.statusCode()).isEqualTo(200);
+        assertThat(metrics.body()).contains("application=\"gateway-service\"");
     }
 
     // ---------------------------------------------------------------- helpers

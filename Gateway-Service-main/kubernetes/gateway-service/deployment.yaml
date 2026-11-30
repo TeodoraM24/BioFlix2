@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway-service
+  labels:
+    app: bioflix
+    service: gateway-service
+spec:
+  # Stateless; every request from outside goes through here, so it runs at least two copies.
+  replicas: 2
+  selector:
+    matchLabels:
+      service: gateway-service
+  template:
+    metadata:
+      labels:
+        app: bioflix
+        service: gateway-service
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /actuator/prometheus
+        prometheus.io/port: "8080"
+    spec:
+      # Without this Kubernetes injects RABBITMQ_PORT=tcp://<ip>:5672 (from the Service "rabbitmq"),
+      # which overrides our own RABBITMQ_PORT setting. Services are found by DNS name anyway.
+      enableServiceLinks: false
+      containers:
+        - name: gateway-service
+          # Built locally by "docker compose build" in the monorepo root (see user-service/deployment.yaml).
+          image: bioflix-gateway-service:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            # Cluster-internal Service names (each service's kubernetes/*/service.yaml)
+            - name: USER_SERVICE_URL
+              value: http://user-service:8081
+            - name: CATALOG_SERVICE_URL
+              value: http://catalog-service:8082
+            - name: BOOKING_SERVICE_URL
+              value: http://booking-service:8083
+            - name: PAYMENT_SERVICE_URL
+              value: http://payment-service:8084
+            - name: TICKET_SERVICE_URL
+              value: http://ticket-service:8085
+            - name: NOTIFICATION_SERVICE_URL
+              value: http://notification-service:8086
+            - name: CORS_ALLOWED_ORIGINS
+              value: http://localhost:5173,http://localhost:3000
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+            initialDelaySeconds: 40
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi

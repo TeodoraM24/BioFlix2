@@ -1,5 +1,7 @@
 package bioflix.user.outbox;
 
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.core.Message;
@@ -25,19 +27,24 @@ public class OutboxRelay {
 
     private final OutboxEventRepository repository;
     private final RabbitTemplate rabbitTemplate;
+    private final MeterRegistry meters;
     private final String exchange;
     private final int batchSize;
     private final Duration keepPublishedFor;
 
-    public OutboxRelay(OutboxEventRepository repository, RabbitTemplate rabbitTemplate,
+    public OutboxRelay(OutboxEventRepository repository, RabbitTemplate rabbitTemplate, MeterRegistry meters,
                        @Value("${app.rabbitmq.exchange}") String exchange,
                        @Value("${app.outbox.batch-size:50}") int batchSize,
                        @Value("${app.outbox.keep-published-for:7d}") Duration keepPublishedFor) {
         this.repository = repository;
         this.rabbitTemplate = rabbitTemplate;
+        this.meters = meters;
         this.exchange = exchange;
         this.batchSize = batchSize;
         this.keepPublishedFor = keepPublishedFor;
+        Gauge.builder("bioflix.outbox.pending", repository, OutboxEventRepository::countByPublishedAtIsNull)
+                .description("Events written to the outbox but not yet confirmed by RabbitMQ")
+                .register(meters);
     }
 
     @Scheduled(fixedDelayString = "${app.outbox.poll-interval:1000}")
@@ -48,9 +55,11 @@ public class OutboxRelay {
             try {
                 send(event);
                 event.markPublished();
+                meters.counter("bioflix.outbox.published", "type", event.getEventType()).increment();
                 log.info("Published {} (eventId {}, user {})", event.getEventType(), event.getId(), event.getAggregateId());
             } catch (RuntimeException ex) {
                 event.markAttemptFailed(ex.getMessage());
+                meters.counter("bioflix.outbox.publish.failures", "type", event.getEventType()).increment();
                 log.warn("Could not publish {} (eventId {}, attempt {}) – will retry: {}",
                         event.getEventType(), event.getId(), event.getAttempts(), ex.getMessage());
                 break;

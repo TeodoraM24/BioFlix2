@@ -20,6 +20,8 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEvent, UUID> 
             """, nativeQuery = true)
     List<OutboxEvent> lockNextUnpublished(@Param("limit") int limit);
 
+    long countByPublishedAtIsNull();
+
     @Modifying
     @Query("DELETE FROM OutboxEvent e WHERE e.publishedAt < :before")
     int deletePublishedBefore(@Param("before") Instant before);

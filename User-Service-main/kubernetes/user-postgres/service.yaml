@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: user-postgres
+  labels:
+    app: bioflix
+    service: user-postgres
+spec:
+  type: ClusterIP
+  selector:
+    service: user-postgres
+  ports:
+    - port: 5432
+      targetPort: 5432

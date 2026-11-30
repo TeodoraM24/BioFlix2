@@ -52,7 +52,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("dev")
 @TestPropertySource(properties = {
         "app.admin-emails=admin@test.local",
-        "app.outbox.poll-interval=200"
+        "app.outbox.poll-interval=200",
+        "management.prometheus.metrics.export.enabled=true"
 })
 class UserApiIntegrationTest {
 
@@ -336,6 +337,24 @@ class UserApiIntegrationTest {
     void schemaIsCreatedByFlyway() {
         assertThat(jdbc.queryForObject("SELECT max(version) FROM flyway_schema_history WHERE success",
                 String.class)).isEqualTo("1");
+    }
+
+    // ---------------------------------------------------------------- monitoring
+
+    @Test
+    void prometheusMetricsArePublicInsideTheClusterAndCountPublishedEvents() throws Exception {
+        TestUser anna = newUser("Anna");
+        String userId = loginAndGetId(anna);
+        awaitEvent("user.registered", userId);
+
+        await().atMost(WAIT).untilAsserted(() -> assertThat(mvc.perform(get("/actuator/prometheus"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString())
+                .contains("bioflix_outbox_pending{application=\"user-service\"}")
+                .containsPattern("bioflix_outbox_published_total\\{[^}]*type=\"user.registered\"[^}]*} [1-9]")
+                .contains("http_server_requests_seconds_count"));
+        mvc.perform(get("/actuator/health/readiness")).andExpect(status().isOk());
+        mvc.perform(get("/actuator/health/liveness")).andExpect(status().isOk());
     }
 
     // ---------------------------------------------------------------- helpers

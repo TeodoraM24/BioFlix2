@@ -48,7 +48,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestPropertySource(properties = {
         "spring.rabbitmq.listener.simple.retry.initial-interval=300ms",
         "spring.rabbitmq.listener.simple.retry.multiplier=1",
-        "spring.rabbitmq.listener.simple.retry.max-retries=6"
+        "spring.rabbitmq.listener.simple.retry.max-retries=6",
+        "management.prometheus.metrics.export.enabled=true"
 })
 class NotificationFlowIntegrationTest {
 
@@ -242,6 +243,23 @@ class NotificationFlowIntegrationTest {
     void schemaIsCreatedByFlyway() {
         assertThat(jdbc.queryForObject("SELECT max(version) FROM flyway_schema_history WHERE success",
                 String.class)).isEqualTo("1");
+    }
+
+    // ---------------------------------------------------------------- monitoring
+
+    @Test
+    void prometheusMetricsCountSentEmails() throws Exception {
+        UUID user = UUID.randomUUID();
+        String email = mailbox();
+        publish("user.registered", UUID.randomUUID(), userData(user, email, "Anna"));
+        awaitMail(email, "Velkommen til BioFlix");
+
+        await().atMost(WAIT).untilAsserted(() -> assertThat(mvc.perform(get("/actuator/prometheus"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString())
+                .containsPattern("bioflix_notifications_total\\{[^}]*outcome=\"sent\"[^}]*template=\"WELCOME\"[^}]*} [1-9]")
+                .contains("application=\"notification-service\"")
+                .contains("rabbitmq_"));
     }
 
     // ---------------------------------------------------------------- helpers

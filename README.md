@@ -63,6 +63,84 @@ STRIPE_ENABLED=true STRIPE_SECRET_KEY=sk_test_... STRIPE_WEBHOOK_SECRET=whsec_..
 docker compose up --build -d
 ```
 
+## Kubernetes (lokal produktionslignende klynge)
+
+Kræver Kubernetes slået til i Docker Desktop (*Settings → Kubernetes → Enable Kubernetes*, typen **kubeadm**, så
+klyngen bruger de samme lokale images som Docker).
+
+| Mappe | Indhold |
+|---|---|
+| `kubernetes/infrastructure/` | Fælles: RabbitMQ, Mailpit, Prometheus og Grafana |
+| `<Service>-main/kubernetes/` | Hver service: Deployment, Service, Secret, HPA og egen database (PVC) |
+
+```bash
+# 1. Byg images lokalt (bioflix-user-service, bioflix-notification-service, bioflix-gateway-service, ...)
+docker compose build
+
+# 2. Fælles infrastruktur
+kubectl apply -f kubernetes/infrastructure/
+
+# 3. Services og deres databaser
+kubectl apply -R -f User-Service-main/kubernetes/ -f Notification-Service-main/kubernetes/ \
+  -f Gateway-Service-main/kubernetes/
+kubectl apply -R -f Catalog-Service-main/kubernetes/ -f Booking-Service-main/kubernetes/ \
+  -f Payment-Service-main/kubernetes/ -f Ticket-Service-main/kubernetes/
+
+# 4. Følg med
+kubectl get pods -w
+```
+
+| Hvad | URL |
+|---|---|
+| API (gatewayen, eneste offentlige service) | http://localhost:30080 |
+| RabbitMQ UI | http://localhost:31672 (guest / guest) |
+| Mailpit | http://localhost:30025 |
+| Prometheus | http://localhost:30090 (*Status → Targets* viser alle pods der scrapes) |
+| Grafana | http://localhost:30030 (admin / admin) – dashboardet *BioFlix → BioFlix overview* |
+
+Alle services undtagen gatewayen er `ClusterIP`, så de kan kun nås inde i klyngen. Kun gatewayen sætter
+`X-User-Id` / `X-User-Role`.
+
+> **Vigtigt for alle Deployments der bruger RabbitMQ:** sæt `enableServiceLinks: false` i pod-spec’en.
+> Ellers indsætter Kubernetes `RABBITMQ_PORT=tcp://<ip>:5672` (fordi Servicen hedder `rabbitmq`), og Spring
+> fejler ved opstart med `NumberFormatException: For input string: "tcp://..."`.
+
+**Skalering:** user-, notification- og gateway-service kører med 2 pods og skaleres op til 5 af en
+HorizontalPodAutoscaler ved 70 % CPU. HPA’en kræver metrics-server, som Docker Desktop ikke har fra start:
+
+```bash
+kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.7.2/components.yaml
+kubectl patch deployment metrics-server -n kube-system --type=json \
+  -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+kubectl get hpa
+```
+
+Prøv skaleringen af med 40 parallelle klienter i 2½ minut gennem gatewayen, og se `REPLICAS` gå fra 2 til 5
+i et andet vindue med `kubectl get hpa -w`. Efter belastningen skaleres der ned igen efter ca. 5 minutter
+(`stabilizationWindowSeconds: 300`).
+
+```bash
+TOKEN=$(curl -s -X POST localhost:30080/api/v1/dev/token -H 'Content-Type: application/json' \
+  -d '{"sub":"auth0|load","email":"load@example.com","name":"Load"}' | jq -r .access_token)
+END=$(( $(date +%s) + 150 ))
+for w in $(seq 1 40); do ( while [ $(date +%s) -lt $END ]; do
+  curl -s -o /dev/null -H "Authorization: Bearer $TOKEN" localhost:30080/api/v1/users/me; done ) & done; wait
+```
+
+**Monitorering:** hver service eksponerer `/actuator/prometheus` (kun inde i klyngen – gatewayen har ingen rute
+dertil), og pods med annotationen `prometheus.io/scrape: "true"` findes automatisk af Prometheus. Ud over de
+almindelige HTTP- og JVM-metrikker er der forretningsmetrikker:
+
+| Metrik | Service | Betydning |
+|---|---|---|
+| `bioflix_outbox_pending` | user | Events i outboxen der endnu ikke er bekræftet af RabbitMQ (stiger hvis RabbitMQ er nede) |
+| `bioflix_outbox_published_total{type}` / `bioflix_outbox_publish_failures_total{type}` | user | Sendte / fejlede forsøg pr. eventtype |
+| `bioflix_notifications_total{template,channel,outcome}` | notification | Sendte, fejlede og dublerede e-mails/SMS pr. skabelon |
+| `rabbitmq_queue_messages_ready` | RabbitMQ | Beskeder der venter på en consumer |
+
+Ryd op: `kubectl delete -R -f kubernetes/ -f User-Service-main/kubernetes/ ...` (samme mapper som ovenfor).
+PVC’erne slettes med, så databaserne er tomme næste gang.
+
 ## Prøv det af
 
 ```bash

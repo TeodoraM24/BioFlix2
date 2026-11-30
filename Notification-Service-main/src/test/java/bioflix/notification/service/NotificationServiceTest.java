@@ -7,6 +7,7 @@ import bioflix.notification.entity.NotificationType;
 import bioflix.notification.exception.DeliveryFailedException;
 import bioflix.notification.messaging.EventEnvelope;
 import bioflix.notification.repository.NotificationRepository;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -38,13 +39,16 @@ class NotificationServiceTest {
     private SmsSender smsSender;
     private NotificationService service;
     private EventEnvelope event;
+    private SimpleMeterRegistry meters;
 
     @BeforeEach
     void setUp() {
         repository = mock(NotificationRepository.class);
         emailSender = mock(EmailSender.class);
         smsSender = mock(SmsSender.class);
-        service = new NotificationService(repository, emailSender, smsSender, mock(PlatformTransactionManager.class));
+        meters = new SimpleMeterRegistry();
+        service = new NotificationService(repository, emailSender, smsSender, mock(PlatformTransactionManager.class),
+                meters);
         event = new EventEnvelope(UUID.randomUUID(), "user.registered", 1, Instant.now(), "user-service", "c-1", null);
         when(repository.saveAndFlush(any(Notification.class))).thenAnswer(inv -> inv.getArgument(0));
     }
@@ -59,6 +63,30 @@ class NotificationServiceTest {
         assertThat(row.getStatus()).isEqualTo(NotificationStatus.SENT);
         assertThat(row.getAttempts()).isEqualTo((short) 1);
         verify(repository).save(row);
+        assertThat(count("sent")).isEqualTo(1.0);
+    }
+
+    @Test
+    void duplicatesAndFailuresAreCountedSeparately() {
+        Notification sent = newRow();
+        sent.markSent("msg-1");
+        when(repository.findByTriggerEventIdAndChannelAndTemplate(any(), any(), any())).thenReturn(Optional.of(sent));
+        service.deliver(event, NotificationType.WELCOME, NotificationChannel.EMAIL, USER, "anna@example.com", MESSAGE);
+
+        givenNoRowYet();
+        when(emailSender.send(anyString(), anyString(), anyString(), anyList()))
+                .thenThrow(new IllegalStateException("SMTP down"));
+        assertThatThrownBy(() -> service.deliver(event, NotificationType.WELCOME, NotificationChannel.EMAIL, USER,
+                "anna@example.com", MESSAGE)).isInstanceOf(DeliveryFailedException.class);
+
+        assertThat(count("duplicate")).isEqualTo(1.0);
+        assertThat(count("failed")).isEqualTo(1.0);
+        assertThat(count("sent")).isZero();
+    }
+
+    private double count(String outcome) {
+        var counter = meters.find("bioflix.notifications").tag("outcome", outcome).counter();
+        return counter == null ? 0 : counter.count();
     }
 
     @Test

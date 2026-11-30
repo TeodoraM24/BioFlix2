@@ -1,0 +1,85 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification-service
+  labels:
+    app: bioflix
+    service: notification-service
+spec:
+  # Competing consumers on one queue: more pods = more e-mails handled at the same time.
+  # The inbox (processed_events) makes sure two pods never send the same e-mail.
+  replicas: 2
+  selector:
+    matchLabels:
+      service: notification-service
+  template:
+    metadata:
+      labels:
+        app: bioflix
+        service: notification-service
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /actuator/prometheus
+        prometheus.io/port: "8086"
+    spec:
+      # Without this Kubernetes injects RABBITMQ_PORT=tcp://<ip>:5672 (from the Service "rabbitmq"),
+      # which overrides our own RABBITMQ_PORT setting. Services are found by DNS name anyway.
+      enableServiceLinks: false
+      containers:
+        - name: notification-service
+          # Built locally by "docker compose build" in the monorepo root (see user-service/deployment.yaml).
+          image: bioflix-notification-service:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8086
+          env:
+            - name: DB_HOST
+              value: notification-postgres
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: notification-service-secret
+                  key: DB_USER
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: notification-service-secret
+                  key: DB_PASSWORD
+            - name: RABBITMQ_HOST
+              value: rabbitmq
+            # Mailpit in the cluster (kubernetes/infrastructure/mailpit.yaml). Production: Postmark / SES.
+            - name: MAIL_HOST
+              value: mailpit
+            - name: MAIL_PORT
+              value: "1025"
+            - name: MAIL_USER
+              valueFrom:
+                secretKeyRef:
+                  name: notification-service-secret
+                  key: MAIL_USER
+            - name: MAIL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: notification-service-secret
+                  key: MAIL_PASSWORD
+            - name: SMS_ENABLED
+              value: "false"
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8086
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8086
+            initialDelaySeconds: 60
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 768Mi

@@ -1,0 +1,84 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: user-service
+  labels:
+    app: bioflix
+    service: user-service
+spec:
+  # Stateless, so several copies can run (the HPA in hpa.yaml scales between 2 and 5).
+  # The outbox relay uses FOR UPDATE SKIP LOCKED, so the pods never publish the same event twice.
+  replicas: 2
+  selector:
+    matchLabels:
+      service: user-service
+  template:
+    metadata:
+      labels:
+        app: bioflix
+        service: user-service
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /actuator/prometheus
+        prometheus.io/port: "8081"
+    spec:
+      # Without this Kubernetes injects RABBITMQ_PORT=tcp://<ip>:5672 (from the Service "rabbitmq"),
+      # which overrides our own RABBITMQ_PORT setting. Services are found by DNS name anyway.
+      enableServiceLinks: false
+      containers:
+        - name: user-service
+          # Built locally by "docker compose build" in the monorepo root. Docker Desktop's Kubernetes uses the
+          # same image store, so no registry is needed. To use Docker Hub instead, set the image to
+          # <dockerhub-user>/user-service:latest (pushed by .github/workflows/user-service.yml).
+          image: bioflix-user-service:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8081
+          env:
+            # "dev" issues test tokens locally. For Auth0: remove this and set AUTH0_DOMAIN / AUTH0_AUDIENCE.
+            - name: SPRING_PROFILES_ACTIVE
+              value: dev
+            - name: DB_HOST
+              value: user-postgres
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: user-service-secret
+                  key: DB_USER
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: user-service-secret
+                  key: DB_PASSWORD
+            - name: DEV_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: user-service-secret
+                  key: DEV_JWT_SECRET
+            - name: RABBITMQ_HOST
+              value: rabbitmq
+            - name: ADMIN_EMAILS
+              value: admin@bioflix.local
+            - name: AUTH0_DOMAIN
+              value: your-tenant.eu.auth0.com
+            - name: AUTH0_AUDIENCE
+              value: https://api.cinema.local
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8081
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8081
+            initialDelaySeconds: 60
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 768Mi

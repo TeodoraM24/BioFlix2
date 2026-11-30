@@ -9,6 +9,7 @@ import bioflix.notification.exception.DeliveryFailedException;
 import bioflix.notification.exception.NotFoundException;
 import bioflix.notification.messaging.EventEnvelope;
 import bioflix.notification.repository.NotificationRepository;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -40,12 +41,14 @@ public class NotificationService {
     private final EmailSender emailSender;
     private final SmsSender smsSender;
     private final TransactionTemplate ownTransaction;
+    private final MeterRegistry meters;
 
     public NotificationService(NotificationRepository repository, EmailSender emailSender, SmsSender smsSender,
-                               PlatformTransactionManager transactionManager) {
+                               PlatformTransactionManager transactionManager, MeterRegistry meters) {
         this.repository = repository;
         this.emailSender = emailSender;
         this.smsSender = smsSender;
+        this.meters = meters;
         this.ownTransaction = new TransactionTemplate(transactionManager);
         this.ownTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -56,6 +59,7 @@ public class NotificationService {
 
         if (notification.getStatus() == NotificationStatus.SENT) {
             log.info("Duplicate event {} – {} {} was already sent, skipping", event.eventId(), template, channel);
+            count(template, channel, "duplicate");
             return;
         }
         if (notification.getStatus() == NotificationStatus.FAILED) {
@@ -73,6 +77,7 @@ public class NotificationService {
         } catch (RuntimeException ex) {
             notification.markAttemptFailed(describe(ex));
             save(notification);
+            count(template, channel, "failed");
             log.warn("Attempt {} to send {} {} for event {} failed: {}", notification.getAttempts(), template, channel,
                     event.eventId(), describe(ex));
             throw new DeliveryFailedException("Could not send " + template + " " + channel + " for event " + event.eventId(), ex);
@@ -80,6 +85,7 @@ public class NotificationService {
 
         notification.markSent(providerMessageId);
         save(notification);
+        count(template, channel, "sent");
         log.info("Sent {} {} to user {} (event {}, correlationId {})", template, channel, userId, event.eventId(),
                 event.correlationId());
     }
@@ -89,6 +95,11 @@ public class NotificationService {
         List<Notification> queued = repository.findByTriggerEventIdAndStatus(eventId, NotificationStatus.QUEUED);
         queued.forEach(n -> n.markFailed(error));
         repository.saveAll(queued);
+    }
+
+    private void count(NotificationType template, NotificationChannel channel, String outcome) {
+        meters.counter("bioflix.notifications", "template", template.name(), "channel", channel.name(),
+                "outcome", outcome).increment();
     }
 
     private void save(Notification notification) {

@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-service
+  labels:
+    app: bioflix
+    service: gateway-service
+spec:
+  # The only BioFlix service reachable from outside the cluster: http://localhost:30080
+  # (Docker Desktop publishes NodePorts on localhost). All other services are ClusterIP, so a client cannot
+  # skip the gateway and send its own X-User-Id / X-User-Role headers.
+  # In the cloud this becomes an Ingress / LoadBalancer in front of the gateway.
+  type: NodePort
+  selector:
+    service: gateway-service
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+      nodePort: 30080
