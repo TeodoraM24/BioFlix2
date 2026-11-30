@@ -1,0 +1,91 @@
+# The serverless e-mail function: KEDA watches notification-service.email-jobs and starts Kubernetes Jobs
+# while there are e-mails waiting. Each Job sends what is in the queue and exits. With no e-mails waiting,
+# nothing runs at all (scale to zero). Needs KEDA in the cluster and notification-service with MAIL_DELIVERY=queue.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: email-function-secret
+  labels:
+    app: bioflix
+    service: email-function
+type: Opaque
+stringData:
+  # Used by KEDA to read the queue length (local cluster only – create it outside git in a real deployment).
+  # Full DNS name: KEDA runs in its own namespace ("keda"), where the short name "rabbitmq" does not resolve.
+  RABBITMQ_URL: amqp://guest:guest@rabbitmq.default.svc.cluster.local:5672/
+---
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: email-function-rabbitmq
+  labels:
+    app: bioflix
+    service: email-function
+spec:
+  secretTargetRef:
+    - parameter: host
+      name: email-function-secret
+      key: RABBITMQ_URL
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledJob
+metadata:
+  name: email-function
+  labels:
+    app: bioflix
+    service: email-function
+spec:
+  pollingInterval: 5            # check the queue every 5 seconds
+  minReplicaCount: 0            # scale to zero when the queue is empty
+  maxReplicaCount: 5            # at most 5 functions at the same time
+  successfulJobsHistoryLimit: 5
+  failedJobsHistoryLimit: 5
+  triggers:
+    - type: rabbitmq
+      metadata:
+        queueName: notification-service.email-jobs
+        mode: QueueLength
+        value: "20"             # one function per 20 waiting e-mails
+      authenticationRef:
+        name: email-function-rabbitmq
+  jobTargetRef:
+    backoffLimit: 2
+    activeDeadlineSeconds: 300  # a function that hangs is stopped; its unacked jobs go back to the queue
+    template:
+      metadata:
+        labels:
+          app: bioflix
+          service: email-function
+      spec:
+        restartPolicy: Never
+        # See user-service/deployment.yaml: avoids the injected RABBITMQ_PORT=tcp://... variable
+        enableServiceLinks: false
+        containers:
+          - name: email-function
+            # Image pushed by the CI pipeline to Docker Hub (the local Docker Desktop cluster pulls it from there)
+            image: ottodyva/email-function:latest
+            env:
+              - name: RABBITMQ_HOST
+                value: rabbitmq
+              - name: MAIL_HOST
+                value: mailpit
+              - name: MAIL_PORT
+                value: "1025"
+              - name: MAIL_USER
+                valueFrom:
+                  secretKeyRef:
+                    name: notification-service-secret
+                    key: MAIL_USER
+              - name: MAIL_PASSWORD
+                valueFrom:
+                  secretKeyRef:
+                    name: notification-service-secret
+                    key: MAIL_PASSWORD
+              - name: MAX_JOBS
+                value: "100"
+            resources:
+              requests:
+                cpu: 100m
+                memory: 128Mi
+              limits:
+                memory: 256Mi

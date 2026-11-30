@@ -239,3 +239,25 @@ migration der er kørt, ændres aldrig. `flyway_schema_history` viser hvilke ver
 
 En lokal `users_db` der blev oprettet af Hibernate før Flyway, regnes som V1 (`baseline-on-migrate`).
 Giver den fejl ved opstart, så nulstil den én gang: `docker compose down -v && docker compose up -d user-db`.
+
+## Kubernetes (lokalt, Docker Desktop)
+
+Manifesterne ligger i `kubernetes/`:
+
+- `user-service/` – Deployment (2 pods, health probes, Prometheus-annotationer, JSON-logs), ClusterIP Service (8081), Secret (database og dev-nøgle) og HorizontalPodAutoscaler (2–5 pods ved 70 % CPU)
+- `user-postgres/` – PostgreSQL 17 med PersistentVolumeClaim og Servicen `user-postgres`
+
+```bash
+kubectl apply -R -f kubernetes
+```
+
+Imaget hentes fra Docker Hub (`ottodyva/user-serviceatest`), hvor CI-pipelinen pusher det på `main` (tags: commit-SHA
+og `latest`). Når et nyt image er pushet, hentes det med:
+
+```bash
+kubectl rollout restart deployment/user-service
+```
+
+Inde i klyngen kalder gatewayen `user-service:8081` (`/api/v1/auth/validate`). Servicen forventer en RabbitMQ
+med Service-navnet `rabbitmq`. Profilen `dev` er slået til (test-tokens); til Auth0 fjernes den og
+`AUTH0_DOMAIN` / `AUTH0_AUDIENCE` sættes.

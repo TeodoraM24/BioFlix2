@@ -7,11 +7,13 @@ import bioflix.notification.entity.NotificationStatus;
 import bioflix.notification.entity.NotificationType;
 import bioflix.notification.exception.DeliveryFailedException;
 import bioflix.notification.exception.NotFoundException;
+import bioflix.notification.messaging.EmailJobPublisher;
 import bioflix.notification.messaging.EventEnvelope;
 import bioflix.notification.repository.NotificationRepository;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -42,13 +44,18 @@ public class NotificationService {
     private final SmsSender smsSender;
     private final TransactionTemplate ownTransaction;
     private final MeterRegistry meters;
+    private final EmailJobPublisher emailJobs;
+    private final boolean emailViaFunction;
 
     public NotificationService(NotificationRepository repository, EmailSender emailSender, SmsSender smsSender,
-                               PlatformTransactionManager transactionManager, MeterRegistry meters) {
+                               PlatformTransactionManager transactionManager, MeterRegistry meters,
+                               EmailJobPublisher emailJobs, @Value("${app.mail.delivery:direct}") String delivery) {
         this.repository = repository;
         this.emailSender = emailSender;
         this.smsSender = smsSender;
         this.meters = meters;
+        this.emailJobs = emailJobs;
+        this.emailViaFunction = "queue".equalsIgnoreCase(delivery);
         this.ownTransaction = new TransactionTemplate(transactionManager);
         this.ownTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -57,14 +64,21 @@ public class NotificationService {
                         UUID userId, String recipient, RenderedMessage message) {
         Notification notification = findOrCreate(event, template, channel, userId, recipient, message);
 
-        if (notification.getStatus() == NotificationStatus.SENT) {
-            log.info("Duplicate event {} – {} {} was already sent, skipping", event.eventId(), template, channel);
+        if (notification.getStatus() == NotificationStatus.SENT
+                || notification.getStatus() == NotificationStatus.DISPATCHED) {
+            log.info("Duplicate event {} – {} {} was already {}, skipping", event.eventId(), template, channel,
+                    notification.getStatus());
             count(template, channel, "duplicate");
             return;
         }
         if (notification.getStatus() == NotificationStatus.FAILED) {
             log.info("Event {} re-driven – retrying {} {}", event.eventId(), template, channel);
             notification.reopen();
+        }
+
+        if (channel == NotificationChannel.EMAIL && emailViaFunction) {
+            dispatch(event, notification, message);
+            return;
         }
 
         String providerMessageId;
@@ -88,6 +102,43 @@ public class NotificationService {
         count(template, channel, "sent");
         log.info("Sent {} {} to user {} (event {}, correlationId {})", template, channel, userId, event.eventId(),
                 event.correlationId());
+    }
+
+    /** Serverless mode: the e-mail function sends it and reports the result to applyFunctionResult. */
+    private void dispatch(EventEnvelope event, Notification notification, RenderedMessage message) {
+        try {
+            emailJobs.publish(notification.getId(), notification.getRecipient(), message, event.correlationId());
+        } catch (RuntimeException ex) {
+            notification.markAttemptFailed(describe(ex));
+            save(notification);
+            count(notification.getTemplate(), notification.getChannel(), "failed");
+            throw new DeliveryFailedException("Could not dispatch " + notification.getTemplate() + " for event "
+                    + event.eventId(), ex);
+        }
+        notification.markDispatched();
+        save(notification);
+        count(notification.getTemplate(), notification.getChannel(), "dispatched");
+        log.info("Dispatched {} e-mail {} to the e-mail function (event {}, correlationId {})",
+                notification.getTemplate(), notification.getId(), event.eventId(), event.correlationId());
+    }
+
+    /** A result from the e-mail function. Idempotent: a repeated or late result for a finished row is ignored. */
+    @Transactional
+    public void applyFunctionResult(UUID notificationId, boolean sent, String providerMessageId, String error) {
+        Notification notification = repository.findById(notificationId).orElse(null);
+        if (notification == null) {
+            log.warn("E-mail result for unknown notification {} – ignored", notificationId);
+            return;
+        }
+        if (notification.getStatus() != NotificationStatus.DISPATCHED) {
+            log.info("E-mail result for notification {} ignored – it is already {}", notificationId,
+                    notification.getStatus());
+            return;
+        }
+        notification.completeFromFunction(sent, providerMessageId, error);
+        count(notification.getTemplate(), notification.getChannel(), sent ? "sent" : "failed");
+        log.info("E-mail function reports {} for notification {} ({})", sent ? "SENT" : "FAILED", notificationId,
+                sent ? providerMessageId : error);
     }
 
     @Transactional

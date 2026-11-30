@@ -27,15 +27,15 @@ spec:
       enableServiceLinks: false
       containers:
         - name: user-service
-          # Built locally by "docker compose build" in the monorepo root. Docker Desktop's Kubernetes uses the
-          # same image store, so no registry is needed. To use Docker Hub instead, set the image to
-          # <dockerhub-user>/user-service:latest (pushed by .github/workflows/user-service.yml).
-          image: bioflix-user-service:latest
-          imagePullPolicy: IfNotPresent
+          # Image pushed by the CI pipeline to Docker Hub (the local Docker Desktop cluster pulls it from there)
+          image: ottodyva/user-service:latest
           ports:
             - name: http
               containerPort: 8081
           env:
+            # JSON logs (one object per line) for log tools, as in catalog-service
+            - name: LOGGING_STRUCTURED_FORMAT_CONSOLE
+              value: ecs
             # "dev" issues test tokens locally. For Auth0: remove this and set AUTH0_DOMAIN / AUTH0_AUDIENCE.
             - name: SPRING_PROFILES_ACTIVE
               value: dev

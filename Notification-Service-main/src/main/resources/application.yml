@@ -36,6 +36,7 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USER:guest}
     password: ${RABBITMQ_PASSWORD:guest}
+    publisher-confirm-type: simple   # EmailJobPublisher waits for RabbitMQ to confirm each e-mail job
     listener:
       simple:
         # Retries wait inside the consumer thread, so use a few consumers –
@@ -59,8 +60,13 @@ app:
     queue: notification-service.events
     dead-letter-exchange: notification-service.dlx
     dead-letter-queue: notification-service.events.dlq
+    email-jobs-queue: notification-service.email-jobs
+    email-results-queue: notification-service.email-results
   mail:
     from: ${MAIL_FROM:no-reply@bioflix.local}
+    # direct: this service sends over SMTP itself (Docker Compose, tests).
+    # queue:  e-mails become jobs for the serverless e-mail function (Kubernetes + KEDA ScaledJob).
+    delivery: ${MAIL_DELIVERY:direct}
   sms:
     enabled: ${SMS_ENABLED:true}   # Twilio is optional / not wired yet
 

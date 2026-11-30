@@ -211,13 +211,50 @@ Servicen publicerer ingen events.
 | `MAIL_HOST` / `MAIL_PORT` / `MAIL_USER` / `MAIL_PASSWORD` | `localhost` / `1025` / – / – |
 | `MAIL_FROM` | `no-reply@bioflix.local` |
 | `SMS_ENABLED` | `false` – SMS (Twilio) er ikke koblet på endnu, `SmsSender` logger kun |
+| `MAIL_DELIVERY` | `direct` – se nedenfor |
 
 I produktion: peg `MAIL_*` på Postmark eller Amazon SES (begge har SMTP).
 
+## E-mail: direkte eller via den serverless function
+| `MAIL_DELIVERY` | Hvem sender | Bruges i |
+|---|---|---|
+| `direct` | Servicen selv over SMTP. Rækken går `QUEUED` → `SENT`. | Docker Compose, IntelliJ, testene |
+| `queue` | [Email-Function](../Email-Function/README.md) (KEDA ScaledJob). Servicen lægger mailen som job i `notification-service.email-jobs`, rækken går `QUEUED` → `DISPATCHED`, og functionens resultat i `notification-service.email-results` sætter `SENT` / `FAILED`. | Kubernetes |
+
+Idempotens gælder i begge tilstande: et event der kommer igen, finder rækken som `DISPATCHED` eller `SENT` og
+springes over. Et resultat for en række der allerede er færdig, ignoreres. SMS sendes altid direkte.
+
 ## Database-versionering
-Skemaet ejes af **Flyway**: `src/main/resources/db/migration/V1__init.sql` køres ved opstart, og Hibernate
-validerer kun (`ddl-auto: validate`). En ændring af skemaet er en ny fil, fx `V2__add_push_channel.sql` – en
-migration der er kørt, ændres aldrig. `flyway_schema_history` viser hvilke versioner databasen har.
+Skemaet ejes af **Flyway**: migrationerne i `src/main/resources/db/migration/` køres ved opstart, og Hibernate
+validerer kun (`ddl-auto: validate`). En ændring af skemaet er en ny fil – en migration der er kørt, ændres aldrig.
+`flyway_schema_history` viser hvilke versioner databasen har.
+
+| Version | Ændring |
+|---|---|
+| `V1__init.sql` | Tabellerne `recipients`, `notifications`, `processed_events` |
+| `V2__dispatched_status.sql` | Ny status `DISPATCHED` (e-mail givet videre til den serverless function) |
 
 En lokal `notifications_db` der blev oprettet af Hibernate før Flyway, regnes som V1 (`baseline-on-migrate`).
 Giver den fejl ved opstart, så nulstil den én gang: `docker compose down -v` og start igen.
+
+## Kubernetes (lokalt, Docker Desktop)
+
+Manifesterne ligger i `kubernetes/`:
+
+- `notification-service/` – Deployment (2 pods, health probes, Prometheus-annotationer, JSON-logs, `MAIL_DELIVERY=queue`), ClusterIP Service (8086), Secret (database og SMTP) og HorizontalPodAutoscaler (2–5 pods ved 70 % CPU)
+- `notification-postgres/` – PostgreSQL 17 med PersistentVolumeClaim og Servicen `notification-postgres`
+
+```bash
+kubectl apply -R -f kubernetes
+```
+
+Imaget hentes fra Docker Hub (`ottodyva/notification-serviceatest`), hvor CI-pipelinen pusher det på `main` (tags: commit-SHA
+og `latest`). Når et nyt image er pushet, hentes det med:
+
+```bash
+kubectl rollout restart deployment/notification-service
+```
+
+Inde i klyngen kalder gatewayen `notification-service:8086`. Servicen forventer en RabbitMQ med Service-navnet
+`rabbitmq` og en Mailpit med navnet `mailpit`. Med `MAIL_DELIVERY=queue` sendes e-mails af den serverless
+[email-function](../Email-Function/README.md).

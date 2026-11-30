@@ -111,6 +111,26 @@ public class Notification {
         this.providerMessageId = providerMessageId;
     }
 
+    /** Handed to the e-mail function; the result arrives later on the results queue. */
+    public void markDispatched() {
+        attempts++;
+        status = NotificationStatus.DISPATCHED;
+        lastError = null;
+    }
+
+    /** Result reported by the e-mail function for a DISPATCHED notification. */
+    public void completeFromFunction(boolean sent, String providerMessageId, String error) {
+        if (sent) {
+            status = NotificationStatus.SENT;
+            sentAt = Instant.now();
+            lastError = null;
+            this.providerMessageId = providerMessageId;
+        } else {
+            status = NotificationStatus.FAILED;
+            lastError = error;
+        }
+    }
+
     public void markAttemptFailed(String error) {
         attempts++;
         lastError = error;

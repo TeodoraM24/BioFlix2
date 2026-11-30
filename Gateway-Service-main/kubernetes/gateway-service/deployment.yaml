@@ -26,13 +26,15 @@ spec:
       enableServiceLinks: false
       containers:
         - name: gateway-service
-          # Built locally by "docker compose build" in the monorepo root (see user-service/deployment.yaml).
-          image: bioflix-gateway-service:latest
-          imagePullPolicy: IfNotPresent
+          # Image pushed by the CI pipeline to Docker Hub (the local Docker Desktop cluster pulls it from there)
+          image: ottodyva/gateway-service:latest
           ports:
             - name: http
               containerPort: 8080
           env:
+            # JSON logs (one object per line) for log tools, as in catalog-service
+            - name: LOGGING_STRUCTURED_FORMAT_CONSOLE
+              value: ecs
             # Cluster-internal Service names (each service's kubernetes/*/service.yaml)
             - name: USER_SERVICE_URL
               value: http://user-service:8081

@@ -241,8 +241,8 @@ class NotificationFlowIntegrationTest {
 
     @Test
     void schemaIsCreatedByFlyway() {
-        assertThat(jdbc.queryForObject("SELECT max(version) FROM flyway_schema_history WHERE success",
-                String.class)).isEqualTo("1");
+        assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
+                String.class)).containsExactly("1", "2");
     }
 
     // ---------------------------------------------------------------- monitoring

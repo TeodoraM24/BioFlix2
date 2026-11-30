@@ -85,3 +85,22 @@ ANNA=$(curl -s -X POST localhost:8080/api/v1/dev/token -H 'Content-Type: applica
 | Forfalsket admin | `curl -i -H 'X-User-Role: ADMIN' -H 'X-User-Id: 00000000-0000-0000-0000-000000000000' -X POST localhost:8080/api/v1/movies` | `401`: headers fjernes, og der mangler token |
 | Catalog uden login | `curl -i localhost:8080/api/v1/movies` | `200` |
 | user-service stoppet | samme kald som "Gyldigt token" | `503` |
+
+## Kubernetes (lokalt, Docker Desktop)
+
+Manifesterne ligger i `kubernetes/`:
+
+- `gateway-service/` – Deployment (2 pods, health probes, Prometheus-annotationer, JSON-logs), NodePort Service (`http://localhost:30080` – den eneste service der kan nås udefra) og HorizontalPodAutoscaler (2–5 pods ved 70 % CPU)
+
+```bash
+kubectl apply -R -f kubernetes
+```
+
+Imaget hentes fra Docker Hub (`ottodyva/gateway-serviceatest`), hvor CI-pipelinen pusher det på `main` (tags: commit-SHA
+og `latest`). Når et nyt image er pushet, hentes det med:
+
+```bash
+kubectl rollout restart deployment/gateway-service
+```
+
+Ruterne peger på de andre services’ Service-navne i klyngen (`user-service:8081`, `catalog-service:8082`, …).

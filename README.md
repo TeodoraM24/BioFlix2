@@ -12,6 +12,7 @@ pipeline i `.github/workflows/`.
 | payment-service | 8084 | PostgreSQL `payments_db` |
 | ticket-service | 8085 | MongoDB `tickets_db` |
 | notification-service | 8086 | PostgreSQL `notifications_db` |
+| email-function (serverless) | – (KEDA ScaledJob, kører kun når der er e-mails) | – |
 
 Alle services deler én RabbitMQ (topic exchange `cinema.events`).
 
@@ -63,40 +64,28 @@ STRIPE_ENABLED=true STRIPE_SECRET_KEY=sk_test_... STRIPE_WEBHOOK_SECRET=whsec_..
 docker compose up --build -d
 ```
 
-## Kubernetes (lokal produktionslignende klynge)
+## Kubernetes
 
-Kræver Kubernetes slået til i Docker Desktop (*Settings → Kubernetes → Enable Kubernetes*, typen **kubeadm**, så
-klyngen bruger de samme lokale images som Docker).
+Hver service har sine egne manifester i `<Service>-main/kubernetes/` (samme opbygning som catalog-service):
+en mappe til servicen (Deployment, Service, evt. Secret og HorizontalPodAutoscaler) og en til dens egen database.
 
-| Mappe | Indhold |
+| Service | Mapper |
 |---|---|
-| `kubernetes/infrastructure/` | Fælles: RabbitMQ, Mailpit, Prometheus og Grafana |
-| `<Service>-main/kubernetes/` | Hver service: Deployment, Service, Secret, HPA og egen database (PVC) |
+| catalog-service | `catalog-service/`, `mongo/` |
+| booking-service | `booking-service/`, `booking-postgres/` |
+| payment-service | `payment-service/`, `payment-postgres/` |
+| ticket-service | `ticket-service/`, `ticket-mongo/` |
+| user-service | `user-service/`, `user-postgres/` |
+| notification-service | `notification-service/`, `notification-postgres/` |
+| gateway-service | `gateway-service/` (NodePort 30080 – den eneste service der kan nås udefra) |
+| email-function | `Email-Function/kubernetes/scaledjob.yaml` (KEDA ScaledJob) |
 
-```bash
-# 1. Byg images lokalt (bioflix-user-service, bioflix-notification-service, bioflix-gateway-service, ...)
-docker compose build
+Som catalog-service pusher hver services pipeline sit image til ejerens egen Docker Hub-konto (secrets
+`DOCKERHUB_USERNAME_<NAVN>` / `DOCKERHUB_TOKEN_<NAVN>`), og deploymentet henter `<konto>/<service>:latest` derfra.
+Hver services README beskriver `kubectl apply -R -f kubernetes` og `kubectl rollout restart`.
 
-# 2. Fælles infrastruktur
-kubectl apply -f kubernetes/infrastructure/
-
-# 3. Services og deres databaser
-kubectl apply -R -f User-Service-main/kubernetes/ -f Notification-Service-main/kubernetes/ \
-  -f Gateway-Service-main/kubernetes/
-kubectl apply -R -f Catalog-Service-main/kubernetes/ -f Booking-Service-main/kubernetes/ \
-  -f Payment-Service-main/kubernetes/ -f Ticket-Service-main/kubernetes/
-
-# 4. Følg med
-kubectl get pods -w
-```
-
-| Hvad | URL |
-|---|---|
-| API (gatewayen, eneste offentlige service) | http://localhost:30080 |
-| RabbitMQ UI | http://localhost:31672 (guest / guest) |
-| Mailpit | http://localhost:30025 |
-| Prometheus | http://localhost:30090 (*Status → Targets* viser alle pods der scrapes) |
-| Grafana | http://localhost:30030 (admin / admin) – dashboardet *BioFlix → BioFlix overview* |
+**Endnu ikke besluttet i gruppen:** hvor den fælles infrastruktur (RabbitMQ, Mailpit, monitorering) ligger, og et
+deploy-script der starter hele systemet lokalt.
 
 Alle services undtagen gatewayen er `ClusterIP`, så de kan kun nås inde i klyngen. Kun gatewayen sætter
 `X-User-Id` / `X-User-Role`.
@@ -115,31 +104,24 @@ kubectl patch deployment metrics-server -n kube-system --type=json \
 kubectl get hpa
 ```
 
-Prøv skaleringen af med 40 parallelle klienter i 2½ minut gennem gatewayen, og se `REPLICAS` gå fra 2 til 5
-i et andet vindue med `kubectl get hpa -w`. Efter belastningen skaleres der ned igen efter ca. 5 minutter
-(`stabilizationWindowSeconds: 300`).
-
-```bash
-TOKEN=$(curl -s -X POST localhost:30080/api/v1/dev/token -H 'Content-Type: application/json' \
-  -d '{"sub":"auth0|load","email":"load@example.com","name":"Load"}' | jq -r .access_token)
-END=$(( $(date +%s) + 150 ))
-for w in $(seq 1 40); do ( while [ $(date +%s) -lt $END ]; do
-  curl -s -o /dev/null -H "Authorization: Bearer $TOKEN" localhost:30080/api/v1/users/me; done ) & done; wait
-```
-
 **Monitorering:** hver service eksponerer `/actuator/prometheus` (kun inde i klyngen – gatewayen har ingen rute
-dertil), og pods med annotationen `prometheus.io/scrape: "true"` findes automatisk af Prometheus. Ud over de
+dertil) og har annotationen `prometheus.io/scrape: "true"`, så en Prometheus finder dem automatisk. Ud over de
 almindelige HTTP- og JVM-metrikker er der forretningsmetrikker:
 
 | Metrik | Service | Betydning |
 |---|---|---|
 | `bioflix_outbox_pending` | user | Events i outboxen der endnu ikke er bekræftet af RabbitMQ (stiger hvis RabbitMQ er nede) |
 | `bioflix_outbox_published_total{type}` / `bioflix_outbox_publish_failures_total{type}` | user | Sendte / fejlede forsøg pr. eventtype |
-| `bioflix_notifications_total{template,channel,outcome}` | notification | Sendte, fejlede og dublerede e-mails/SMS pr. skabelon |
-| `rabbitmq_queue_messages_ready` | RabbitMQ | Beskeder der venter på en consumer |
+| `bioflix_notifications_total{template,channel,outcome}` | notification | Sendte, fejlede, dublerede og videregivne (`dispatched`) e-mails/SMS pr. skabelon |
 
-Ryd op: `kubectl delete -R -f kubernetes/ -f User-Service-main/kubernetes/ ...` (samme mapper som ovenfor).
-PVC’erne slettes med, så databaserne er tomme næste gang.
+**Serverless (KEDA):** i klyngen sender notification-service ikke selv e-mails (`MAIL_DELIVERY=queue`), men lægger
+dem som jobs i `notification-service.email-jobs`. [Email-Function](Email-Function/README.md) kører som en KEDA
+`ScaledJob`: 0 pods når køen er tom, og op til 5 jobs (ét pr. 20 ventende mails), der sender og stopper igen.
+Kræver KEDA i klyngen:
+
+```bash
+kubectl apply --server-side -f https://github.com/kedacore/keda/releases/download/v2.21.1/keda-2.21.1.yaml
+```
 
 ## Prøv det af
 

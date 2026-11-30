@@ -56,6 +56,28 @@ public class RabbitConfig {
         return new Declarables(declarables);
     }
 
+    /**
+     * Queues to and from the serverless e-mail function. Declared in both delivery modes, so they exist before
+     * the first job (KEDA watches the length of the jobs queue). A job or result that cannot be read is
+     * dead-lettered to its own .dlq queue.
+     */
+    @Bean
+    public Declarables emailFunctionTopology(@Value("${app.rabbitmq.email-jobs-queue}") String jobsQueue,
+                                             @Value("${app.rabbitmq.email-results-queue}") String resultsQueue) {
+        DirectExchange deadLetterExchange = new DirectExchange(deadLetterExchangeName, true, false);
+        List<Declarable> declarables = new ArrayList<>();
+        for (String name : List.of(jobsQueue, resultsQueue)) {
+            Queue dlq = QueueBuilder.durable(name + ".dlq").build();
+            declarables.add(QueueBuilder.durable(name)
+                    .deadLetterExchange(deadLetterExchangeName)
+                    .deadLetterRoutingKey(name + ".dlq")
+                    .build());
+            declarables.add(dlq);
+            declarables.add(BindingBuilder.bind(dlq).to(deadLetterExchange).with(name + ".dlq"));
+        }
+        return new Declarables(declarables);
+    }
+
     @Bean
     public RabbitListenerRetrySettingsCustomizer skipRetryForInvalidMessages() {
         return settings -> settings.setExceptionPredicate(RabbitConfig::isRetryable);
