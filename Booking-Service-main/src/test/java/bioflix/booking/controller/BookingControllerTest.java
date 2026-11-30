@@ -14,14 +14,19 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -29,6 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class BookingControllerTest {
 
     private static final UUID ALICE = UUID.fromString("11111111-1111-4111-8111-111111111111");
+    private static final String BOOKINGS = "/api/v1/bookings";
     private static final String SHOW = "66f000000000000000000c01";
     private static final String VALID_BODY = """
             { "showtimeId": "%s", "seats": [ { "row": "F", "number": 7 } ] }
@@ -40,9 +46,9 @@ class BookingControllerTest {
     @Test
     void createReturns201WithTheBooking() throws Exception {
         UUID id = UUID.randomUUID();
-        when(bookingService.createBooking(eq(ALICE), any())).thenReturn(booking(id));
+        when(bookingService.createBooking(eq(ALICE), isNull(), any())).thenReturn(booking(id));
 
-        mvc.perform(post("/api/bookings").header("X-User-Id", ALICE.toString())
+        mvc.perform(post(BOOKINGS).header("X-User-Id", ALICE.toString())
                         .contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(id.toString()))
@@ -54,14 +60,14 @@ class BookingControllerTest {
 
     @Test
     void missingUserHeaderIs401() throws Exception {
-        mvc.perform(post("/api/bookings").contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
+        mvc.perform(post(BOOKINGS).contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
                 .andExpect(status().isUnauthorized());
         verifyNoInteractions(bookingService);
     }
 
     @Test
     void userIdMustBeAUuid() throws Exception {
-        mvc.perform(post("/api/bookings").header("X-User-Id", "42")
+        mvc.perform(post(BOOKINGS).header("X-User-Id", "42")
                         .contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
                 .andExpect(status().isBadRequest());
     }
@@ -76,7 +82,7 @@ class BookingControllerTest {
                 { "showtimeId": "%s", "seats": [ { "row": "F", "number": 0 } ] }""".formatted(SHOW);
 
         for (String body : List.of(badRow, noSeats, zero)) {
-            mvc.perform(post("/api/bookings").header("X-User-Id", ALICE.toString())
+            mvc.perform(post(BOOKINGS).header("X-User-Id", ALICE.toString())
                             .contentType(MediaType.APPLICATION_JSON).content(body))
                     .andExpect(status().isBadRequest());
         }
@@ -85,25 +91,64 @@ class BookingControllerTest {
 
     @Test
     void seatTakenIs409AndCatalogDownIs503() throws Exception {
-        when(bookingService.createBooking(eq(ALICE), any()))
+        when(bookingService.createBooking(eq(ALICE), isNull(), any()))
                 .thenThrow(new ConflictException("Seats already taken: [F7]"))
                 .thenThrow(new CatalogUnavailableException("down", null));
 
-        mvc.perform(post("/api/bookings").header("X-User-Id", ALICE.toString())
+        mvc.perform(post(BOOKINGS).header("X-User-Id", ALICE.toString())
                         .contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
                 .andExpect(status().isConflict());
-        mvc.perform(post("/api/bookings").header("X-User-Id", ALICE.toString())
+        mvc.perform(post(BOOKINGS).header("X-User-Id", ALICE.toString())
                         .contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
                 .andExpect(status().isServiceUnavailable());
     }
 
     @Test
     void adminListNeedsAdminRole() throws Exception {
-        mvc.perform(get("/api/bookings")).andExpect(status().isForbidden());
-        mvc.perform(get("/api/bookings").header("X-User-Role", "CUSTOMER")).andExpect(status().isForbidden());
+        mvc.perform(get(BOOKINGS)).andExpect(status().isForbidden());
+        mvc.perform(get(BOOKINGS).header("X-User-Role", "CUSTOMER")).andExpect(status().isForbidden());
 
         when(bookingService.list(null, 100)).thenReturn(List.of());
-        mvc.perform(get("/api/bookings").header("X-User-Role", "ADMIN")).andExpect(status().isOk());
+        mvc.perform(get(BOOKINGS).header("X-User-Role", "ADMIN")).andExpect(status().isOk());
+    }
+
+    @Test
+    void unversionedPathIsGone() throws Exception {
+        mvc.perform(get("/api/bookings/me").header("X-User-Id", ALICE.toString()))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void newIdempotencyKeyCreatesTheBooking() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(bookingService.createBooking(eq(ALICE), eq("click-1"), any())).thenReturn(booking(id));
+
+        mvc.perform(post(BOOKINGS).header("X-User-Id", ALICE.toString()).header("Idempotency-Key", "click-1")
+                        .contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
+                .andExpect(status().isCreated())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"))
+                .andExpect(jsonPath("$.id").value(id.toString()));
+    }
+
+    @Test
+    void repeatedIdempotencyKeyReturnsTheSameBookingWithoutCreatingAnother() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(bookingService.findByIdempotencyKey(eq(ALICE), eq("click-1"), any())).thenReturn(Optional.of(booking(id)));
+
+        mvc.perform(post(BOOKINGS).header("X-User-Id", ALICE.toString()).header("Idempotency-Key", "click-1")
+                        .contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.id").value(id.toString()));
+        verify(bookingService, never()).createBooking(any(), any(), any());
+    }
+
+    @Test
+    void tooLongIdempotencyKeyIs400() throws Exception {
+        mvc.perform(post(BOOKINGS).header("X-User-Id", ALICE.toString()).header("Idempotency-Key", "x".repeat(65))
+                        .contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(bookingService);
     }
 
     private static BookingResponse booking(UUID id) {

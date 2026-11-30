@@ -21,6 +21,10 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
     @EntityGraph(attributePaths = "seats")
     List<Booking> findByUserIdOrderByCreatedAtDesc(UUID userId);
 
+    /** Idempotent create: the booking a user already made with this Idempotency-Key. */
+    @EntityGraph(attributePaths = "seats")
+    Optional<Booking> findWithSeatsByUserIdAndIdempotencyKey(UUID userId, String idempotencyKey);
+
     // No entity graph here: a fetch join together with a limit would be paged in memory.
     // The seats are loaded lazily inside the service transaction instead.
     List<Booking> findByStatusOrderByCreatedAtDesc(BookingStatus status, Limit limit);

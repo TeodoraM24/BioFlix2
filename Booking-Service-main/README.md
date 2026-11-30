@@ -6,75 +6,122 @@ catalog-service via gRPC og taler med resten via RabbitMQ (`cinema.events`).
 **Kør `mvn compile` første gang** – gRPC-stubben genereres fra `src/main/proto/catalog.proto`
 (kopieret uændret fra Catalog-Service – ret den aldrig kun ét sted).
 
+## Dokumentation
+| | |
+|---|---|
+| **Swagger UI** (REST) | http://localhost:8083/swagger-ui.html |
+| OpenAPI-spec (JSON) | http://localhost:8083/v3/api-docs |
+| **AsyncAPI** (events) | [`docs/asyncapi.yaml`](docs/asyncapi.yaml) – kan vises i [AsyncAPI Studio](https://studio.asyncapi.com) |
+| Metrics (Prometheus) | http://localhost:8083/actuator/prometheus |
+| Health | http://localhost:8083/actuator/health (`/liveness`, `/readiness` til Kubernetes) |
+
 ## Kør lokalt
+Hele systemet: `docker compose up --build -d` i roden af repoet. Kun booking-service fra IntelliJ:
 - Postgres med databasen `bookings_db` (postgres/postgres – kan overskrives med `DB_USER`/`DB_PASSWORD`).
   Tabellerne oprettes af **Flyway** (`src/main/resources/db/migration`), ikke af Hibernate.
-- RabbitMQ på 5672 (guest/guest).
+- RabbitMQ på 5672 (guest/guest): `docker run -d --name rabbitmq -p 5672:5672 -p 15672:15672 rabbitmq:3-management`.
+  Booking opretter selv exchange, køer og dead-letter-kø ved opstart.
 - Catalog-Service kørende (gRPC på 9090), ellers svarer booking-endpoints 503.
-- Health: http://localhost:8083/actuator/health
 
 | Variabel | Standard | |
 |---|---|---|
 | `DB_HOST` / `DB_PORT` / `DB_NAME` | localhost / 5432 / bookings_db | |
 | `RABBITMQ_HOST` / `RABBITMQ_PORT` | localhost / 5672 | |
 | `CATALOG_GRPC_HOST` / `CATALOG_GRPC_PORT` | localhost / 9090 | |
+| `CATALOG_CACHE_TTL` | 30s | Hvor længe forestillingsdata fra Catalog caches |
 | `BOOKING_HOLD_MINUTES` | 15 | Hvor længe sæderne holdes, mens kunden betaler (gruppen skal vælge 15 eller 30) |
+| `LOGGING_STRUCTURED_FORMAT_CONSOLE` | – | Sæt til `ecs` for JSON-logs (fx til Loki/ELK) |
 
-## Endpoints
-`X-User-Id` (UUID) og `X-User-Role` sættes af gateway'en. Uden gateway sender du dem selv.
+## REST API – version 1
+Alle stier ligger under **`/api/v1/bookings`**. En ændring, der ikke er bagudkompatibel, får en ny sti
+(`/api/v2/...`), mens v1 kører videre en periode. `X-User-Id` (UUID) og `X-User-Role` sættes af gatewayen
+(som fjerner dem, hvis klienten selv sender dem). Uden gateway sender du dem selv.
 
 | Metode | Sti | Beskrivelse |
 |---|---|---|
-| POST | `/api/bookings` | `{"showtimeId":"...","seats":[{"row":"F","number":7}]}` → 201, status `PENDING_PAYMENT` |
-| GET | `/api/bookings/me` | Mine bookinger |
-| GET | `/api/bookings/{id}` | Én booking (ejeren eller ADMIN) |
-| POST | `/api/bookings/{id}/cancel` | Kunden annullerer (refunderes hvis betalt) |
-| GET | `/api/bookings?status=&limit=` | Alle bookinger – kræver `X-User-Role: ADMIN` |
-| GET | `/api/bookings/showtimes/{showtimeId}/seats` | Sædekort fra Catalog med optagede sæder markeret |
+| POST | `/api/v1/bookings` | `{"showtimeId":"...","seats":[{"row":"F","number":7}]}` → 201, status `PENDING_PAYMENT`. Valgfri header `Idempotency-Key` |
+| GET | `/api/v1/bookings/me` | Mine bookinger |
+| GET | `/api/v1/bookings/{id}` | Én booking (ejeren eller ADMIN) |
+| POST | `/api/v1/bookings/{id}/cancel` | Kunden annullerer (refunderes hvis betalt). Idempotent |
+| GET | `/api/v1/bookings?status=&limit=` | Alle bookinger – kræver `X-User-Role: ADMIN` |
+| GET | `/api/v1/bookings/showtimes/{showtimeId}/seats` | Sædekort fra Catalog med optagede sæder markeret (offentligt) |
 
 Sædetype og pris kommer fra Catalogs prisliste pr. sædetype – aldrig fra klienten. Beløb er i øre.
 
-Fejl: 400 ugyldigt sæde/request · 401 mangler `X-User-Id` · 404 ukendt booking/forestilling ·
-409 sædet er optaget, forestillingen er startet/aflyst · 503 Catalog er nede (timeout 2 s + circuit breaker).
+Fejl: 400 ugyldigt sæde/request · 401 mangler `X-User-Id` · 403 kræver ADMIN · 404 ukendt booking/forestilling
+(også andres bookinger) · 409 sædet er optaget, forestillingen er startet/aflyst, eller `Idempotency-Key` er
+brugt til en anden request · 503 Catalog er nede (timeout 2 s + circuit breaker).
+
+### Idempotente requests
+- **Oprettelse:** Klienten sender `Idempotency-Key: <uuid>` (laves én gang pr. klik på "Book"). Sendes samme
+  request igen med samme nøgle (dobbeltklik, netværksfejl, retry), returneres den booking, der allerede blev
+  oprettet, med headeren `Idempotent-Replayed: true` – der oprettes ikke en ny, og der sendes ikke et nyt
+  `booking.created`. Nøglen er unik pr. bruger (unikt indeks `(user_id, idempotency_key)`), så to samtidige
+  requests med samme nøgle giver også kun én booking. Samme nøgle med andre sæder → 409.
+- **Annullering:** En booking, kunden allerede har annulleret, returneres igen med 200 (intet nyt event).
+- **Events:** Indkommende events er idempotente via `processed_events` (se nedenfor).
 
 ## Status
 `PENDING_PAYMENT` → `CONFIRMED` (payment.completed) · `CANCELLED` (kunden / payment.failed) ·
 `EXPIRED` (ikke betalt inden `expires_at`, udløbsjobbet kører hvert minut).
 
+**Udløb kan aldrig annullere en bekræftet booking:** Jobbet finder kun `PENDING_PAYMENT`-bookinger med
+`expires_at < now`, og `expire()` henter bookingen igen og tjekker status inde i transaktionen. Rammer
+payment.completed og jobbet samme booking på samme tid, får den ene en optimistic-lock-fejl (`@Version`) i
+stedet for at overskrive den anden. Entiteten tillader kun `confirm()`/`expire()` fra `PENDING_PAYMENT`.
+
 Dobbeltbooking forhindres af det partielle unikke indeks
 `(showtime_id, seat_row, seat_number) WHERE NOT released` på `booking_seats`. Annullerede/udløbne sæder
-markeres `released` og bliver liggende som historik.
+markeres `released` og bliver liggende som historik (intet slettes).
+
+## Caching
+Forestillingsdata fra Catalog (sal, sæder, priser, starttid) caches i 30 sekunder (Caffeine, cache
+`showtimes`), så mange kunder, der kigger på samme sædekort, ikke hver især kalder Catalog. Hvilke sæder der er
+**optaget**, caches aldrig – det kommer fra Bookings egen database. Fejl caches ikke. Ulempe: en prisændring i
+Catalog slår først igennem efter op til 30 sekunder.
+
+## Logging og monitoring
+- Hver loglinje har `correlationId` = bookingId (fx `INFO [booking-service,9f6c2a1e-…]`), samme værdi som
+  `correlationId` i event-envelopen, så én booking kan følges gennem alle services' logs. Sendes headeren
+  `X-Correlation-Id`, bruges den, indtil bookingen kendes.
+- Prometheus-metrics på `/actuator/prometheus` (HTTP-kald, JVM, database-pool, RabbitMQ) med tagget
+  `application=booking-service`.
 
 ## Events (`cinema.events`, envelope `{eventId, type, version, occurredAt, producer, correlationId, data}`)
-Publiceres via **outbox** (`outbox_events` + `OutboxRelay`), correlationId = bookingId:
+Fuld beskrivelse med schemas: [`docs/asyncapi.yaml`](docs/asyncapi.yaml). Publiceres via **outbox**
+(`outbox_events` + `OutboxRelay`), correlationId = bookingId:
 
 | Event | data |
 |---|---|
 | `booking.created` | bookingId, userId, showtimeId, amount, currency, seats[], expiresAt |
 | `booking.confirmed` | bookingId, userId, showtimeId, movieTitle, hallName, startsAt, seats[] (+ totalAmount, currency) |
-| `booking.cancelled` | bookingId, userId, reason (USER / PAYMENT_FAILED / EXPIRED), wasPaid (+ movieTitle, startsAt) |
+| `booking.cancelled` | bookingId, userId, reason (USER / PAYMENT_FAILED / EXPIRED / SHOWTIME_CANCELLED), wasPaid (+ movieTitle, startsAt) |
 
 `seats[]`: `{"row":"F","number":7,"type":"STANDARD","price":13500}`
 
 Lytter på kø `booking-service.payment-events` (idempotent via `processed_events`, dead-letter i
-`booking-service.dead-letter`):
+`booking-service.dead-letter` efter 1 forsøg + 4 genforsøg):
 - `payment.completed` → `CONFIRMED` + booking.confirmed. Kommer betalingen efter `expires_at`, bekræftes
   bookingen ikke: den bliver `EXPIRED`, og der sendes booking.cancelled med `wasPaid: true`, så Payment refunderer.
 - `payment.failed` → `CANCELLED` (PAYMENT_FAILED), sæderne frigives.
 
+## Database-versionering
+Flyway-migrationer i `src/main/resources/db/migration` (`V1__init.sql`, `V2__idempotency_key.sql`, …). En
+ændring af skemaet er altid en ny migration – en migration, der er kørt, rettes aldrig.
+
 ## Tests
-`mvn verify` – unit-tests, `@WebMvcTest` og en integrationstest med Postgres og RabbitMQ i Testcontainers
-(kræver Docker Desktop).
+`mvn verify` – unit-tests, `@WebMvcTest` (REST, sikkerhed: 401/403, idempotency) og en integrationstest med
+Postgres og RabbitMQ i Testcontainers (kræver Docker Desktop).
 
 ## CI
-`.github/workflows/ci.yml` kører testene og pusher `<DOCKERHUB_USERNAME>/booking-service:latest` til Docker Hub
-på `main`. Kræver repo-secrets `DOCKERHUB_USERNAME` og `DOCKERHUB_TOKEN`.
+`.github/workflows/booking-service.yml` i roden af repoet kører testene og pusher
+`<DOCKERHUB_USERNAME>/booking-service:latest` til Docker Hub på `main`.
 
 ## Kubernetes (Docker Desktop)
 `kubernetes/booking-service` (Deployment + ClusterIP Service på 8083) og `kubernetes/booking-postgres`
-(Postgres 17 med en PersistentVolumeClaim på 1 Gi). Imaget hentes fra Docker Hub (`umairtafail/booking-service:latest`).
+(Postgres 17 med en PersistentVolumeClaim på 1 Gi).
 
-Forventer, at disse allerede kører i klusteret: `rabbitmq` (Infrastructure-repoet) og `catalog-service`.
+Forventer, at `rabbitmq` og `catalog-service` allerede kører i klusteret.
 ```
 kubectl apply -R -f kubernetes
 kubectl get pods

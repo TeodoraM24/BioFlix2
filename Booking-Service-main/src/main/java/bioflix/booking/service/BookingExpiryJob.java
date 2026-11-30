@@ -2,6 +2,7 @@ package bioflix.booking.service;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -29,6 +30,7 @@ public class BookingExpiryJob {
     public void expireBookings() {
         List<UUID> ids = bookingService.findExpiredPendingIds();
         for (UUID id : ids) {
+            MDC.put(BookingService.CORRELATION_ID, id.toString());
             try {
                 bookingService.expire(id);
             } catch (ConcurrencyFailureException ex) {
@@ -36,6 +38,8 @@ public class BookingExpiryJob {
                 log.info("Booking {} changed while expiring it – skipped this round", id);
             } catch (RuntimeException ex) {
                 log.error("Could not expire booking {}", id, ex);
+            } finally {
+                MDC.remove(BookingService.CORRELATION_ID);
             }
         }
     }

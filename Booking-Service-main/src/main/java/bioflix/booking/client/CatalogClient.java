@@ -10,6 +10,7 @@ import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -28,6 +29,9 @@ import java.util.concurrent.TimeUnit;
  *       instead of letting every booking request wait for the timeout.</li>
  *   <li>NOT_FOUND / INVALID_ARGUMENT mean "no such showtime" (404). They are the client's fault, so they don't
  *       count as failures for the circuit breaker.</li>
+ *   <li>Cache: a successful answer is kept for a short time (cache "showtimes", see spring.cache in
+ *       application.yml), so many customers looking at the same seat map don't each call Catalog.
+ *       Errors are not cached.</li>
  * </ul>
  */
 @Component
@@ -51,6 +55,7 @@ public class CatalogClient {
                 .build());
     }
 
+    @Cacheable("showtimes")
     public ShowtimeInfo getShowtime(String showtimeId) {
         try {
             return circuitBreaker.executeSupplier(() -> call(showtimeId));

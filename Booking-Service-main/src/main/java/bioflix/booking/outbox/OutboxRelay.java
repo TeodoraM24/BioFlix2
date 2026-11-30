@@ -1,7 +1,9 @@
 package bioflix.booking.outbox;
 
+import bioflix.booking.service.BookingService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageBuilder;
 import org.springframework.amqp.core.MessageDeliveryMode;
@@ -50,6 +52,7 @@ public class OutboxRelay {
     public void publishPending() {
         List<OutboxEvent> batch = repository.lockNextUnpublished(batchSize);
         for (OutboxEvent event : batch) {
+            MDC.put(BookingService.CORRELATION_ID, event.getAggregateId().toString());
             try {
                 send(event);
                 event.markPublished();
@@ -59,6 +62,8 @@ public class OutboxRelay {
                 log.warn("Could not publish {} (eventId {}, attempt {}) – will retry: {}",
                         event.getEventType(), event.getId(), event.getAttempts(), ex.getMessage());
                 break;   // keep the order; try again on the next poll
+            } finally {
+                MDC.remove(BookingService.CORRELATION_ID);
             }
         }
     }

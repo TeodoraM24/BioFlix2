@@ -83,6 +83,10 @@ public class Booking {
     @Column(name = "paid_at")
     private Instant paidAt;
 
+    /** Idempotency-Key header from the client (unique per user), null if the client didn't send one. */
+    @Column(name = "idempotency_key", length = 64, updatable = false)
+    private String idempotencyKey;
+
     /** Optimistic locking: the expiry job and the payment consumer can't both change the same booking. */
     @Version
     private Long version;
@@ -106,6 +110,11 @@ public class Booking {
         this.currency = currency;
         this.expiresAt = expiresAt;
         this.status = BookingStatus.PENDING_PAYMENT;
+    }
+
+    /** Set once, before the booking is saved. */
+    public void setIdempotencyKey(String idempotencyKey) {
+        this.idempotencyKey = idempotencyKey;
     }
 
     public void addSeat(String row, int number, String type, int price) {
@@ -191,5 +200,6 @@ public class Booking {
     public UUID getPaymentId() { return paymentId; }
     public Instant getPaidAt() { return paidAt; }
     public Long getVersion() { return version; }
+    public String getIdempotencyKey() { return idempotencyKey; }
     public List<BookingSeat> getSeats() { return Collections.unmodifiableList(seats); }
 }

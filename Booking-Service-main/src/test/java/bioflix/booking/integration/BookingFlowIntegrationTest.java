@@ -64,10 +64,11 @@ import static org.mockito.Mockito.when;
 @Testcontainers
 @TestPropertySource(properties = {
         "spring.rabbitmq.listener.simple.retry.initial-interval=100ms",
-        "spring.rabbitmq.listener.simple.retry.max-attempts=2",
+        "spring.rabbitmq.listener.simple.retry.max-retries=1",
         "app.outbox.poll-interval=200ms",
         "app.booking.expiry-interval=1h",      // the test runs the expiry job itself
-        "app.booking.hold-minutes=15"
+        "app.booking.hold-minutes=15",
+        "spring.cache.type=none"               // Catalog is a mock whose answer changes between tests
 })
 class BookingFlowIntegrationTest {
 
@@ -327,7 +328,36 @@ class BookingFlowIntegrationTest {
         JsonNode data = nextEvent("booking.cancelled").get("data");
         assertThat(data.get("reason").asString()).isEqualTo("USER");
         assertThat(data.get("wasPaid").asBoolean()).isTrue();
-        assertThatThrownBy(() -> bookingService.cancelByUser(booking.id(), ALICE)).isInstanceOf(ConflictException.class);
+
+        // Idempotent: cancelling again returns the same booking and publishes nothing new
+        BookingResponse again = bookingService.cancelByUser(booking.id(), ALICE);
+        assertThat(again.status()).isEqualTo(BookingStatus.CANCELLED);
+        assertThat(again.cancelReason()).isEqualTo(CancelReason.USER);
+        assertThat(rabbitTemplate.receive(EVENTS_TEST_QUEUE, 1500)).as("no second booking.cancelled").isNull();
+    }
+
+    // ------------------------------------------------------------------ idempotent create
+
+    @Test
+    void sameIdempotencyKeyGivesTheSameBookingOnlyOnce() {
+        CreateBookingRequest request = new CreateBookingRequest(SHOW, List.of(seat("F", 7)));
+        BookingResponse first = bookingService.createBooking(ALICE, "key-1", request);
+        nextEvent("booking.created");
+
+        assertThat(bookingService.findByIdempotencyKey(ALICE, "key-1", request))
+                .hasValueSatisfying(b -> assertThat(b.id()).isEqualTo(first.id()));
+        // Keys are per user
+        assertThat(bookingService.findByIdempotencyKey(BOB, "key-1", request)).isEmpty();
+        // The same key with other seats is a client error
+        CreateBookingRequest otherSeats = new CreateBookingRequest(SHOW, List.of(seat("F", 8)));
+        assertThatThrownBy(() -> bookingService.findByIdempotencyKey(ALICE, "key-1", otherSeats))
+                .isInstanceOf(ConflictException.class);
+        // Two requests at the same moment: the unique index lets only one booking through
+        assertThatThrownBy(() -> bookingService.createBooking(ALICE, "key-1", otherSeats))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        assertThat(count("bookings")).isEqualTo(1);
+        assertThat(rabbitTemplate.receive(EVENTS_TEST_QUEUE, 1500)).as("only one booking.created").isNull();
     }
 
     // ------------------------------------------------------------------ helpers

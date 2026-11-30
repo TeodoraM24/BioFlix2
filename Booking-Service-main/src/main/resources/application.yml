@@ -31,10 +31,17 @@ spring:
         default-requeue-rejected: false
         retry:
           enabled: true
-          max-attempts: 5
+          max-retries: 4            # 1 attempt + 4 retries (Spring Boot 4 name for the old max-attempts: 5)
           initial-interval: 2s
           multiplier: 2
           max-interval: 20s
+
+  # Showtime data from catalog is cached shortly (seat map + booking validation). Taken seats are never
+  # cached – they come from our own database. A price change in catalog is visible after at most 30 s.
+  cache:
+    cache-names: showtimes
+    caffeine:
+      spec: maximumSize=500,expireAfterWrite=${CATALOG_CACHE_TTL:30s}
 
   grpc:
     client:
@@ -61,8 +68,25 @@ app:
     batch-size: 50
     keep-published-for: 7d
 
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html     # Swagger UI; the OpenAPI spec itself is on /v3/api-docs
+
+logging:
+  pattern:
+    # correlationId = bookingId, so one booking can be followed through the logs of every service.
+    # For JSON logs (e.g. for Loki/ELK) set LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs – MDC values are included.
+    level: "%5p [${spring.application.name:},%X{correlationId:-}]"
+
 management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true   # /actuator/health/liveness and /readiness for Kubernetes
+  metrics:
+    tags:
+      application: ${spring.application.name}

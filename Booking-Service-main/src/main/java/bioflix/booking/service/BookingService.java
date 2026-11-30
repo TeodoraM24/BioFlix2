@@ -21,6 +21,7 @@ import bioflix.booking.repository.BookingRepository;
 import bioflix.booking.repository.BookingSeatRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
@@ -33,6 +34,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -41,6 +43,9 @@ import java.util.stream.Collectors;
 public class BookingService {
 
     private static final Logger log = LoggerFactory.getLogger(BookingService.class);
+
+    /** MDC key: the bookingId, the same value as correlationId in the event envelope. */
+    public static final String CORRELATION_ID = "correlationId";
 
     private final BookingRepository bookingRepository;
     private final BookingSeatRepository seatRepository;
@@ -68,12 +73,21 @@ public class BookingService {
 
     // ================================================================ customer commands
 
+    /** Without an Idempotency-Key (used by tests and internal callers). */
+    @Transactional
+    public BookingResponse createBooking(UUID userId, CreateBookingRequest request) {
+        return createBooking(userId, null, request);
+    }
+
     /**
      * Reserves the seats (status PENDING_PAYMENT, held until expiresAt) and publishes booking.created,
      * so payment-service creates a pending payment.
+     * <p>
+     * idempotencyKey (optional) is saved on the booking. The controller calls {@link #findByIdempotencyKey}
+     * first, so a repeated request with the same key gets the existing booking back instead of a new one.
      */
     @Transactional
-    public BookingResponse createBooking(UUID userId, CreateBookingRequest request) {
+    public BookingResponse createBooking(UUID userId, String idempotencyKey, CreateBookingRequest request) {
         List<SeatRequest> seats = normalise(request.seats());
         if (seats.size() > maxSeatsPerBooking) {
             throw new BadRequestException("You can book at most " + maxSeatsPerBooking + " seats at a time");
@@ -92,6 +106,8 @@ public class BookingService {
         // 2) Seat type and price come from catalog, never from the client
         Booking booking = new Booking(userId, showtime.showtimeId(), showtime.movieTitle(), showtime.hallName(),
                 showtime.startsAt(), showtime.currency(), now.plus(holdTime));
+        booking.setIdempotencyKey(idempotencyKey);
+        MDC.put(CORRELATION_ID, booking.getId().toString());   // correlationId = bookingId in all logs and events
         for (SeatRequest seat : seats) {
             String type = showtime.seatType(seat.row(), seat.number())
                     .orElseThrow(() -> new BadRequestException(
@@ -121,10 +137,37 @@ public class BookingService {
         return BookingResponse.from(booking);
     }
 
-    /** Customer cancels. Allowed while pending or confirmed and before the showtime starts. */
+    /**
+     * The booking this user already created with this Idempotency-Key, if any. The same key with a different
+     * request (other showtime or seats) is a client error (409), because the key can only mean one booking.
+     */
+    @Transactional(readOnly = true)
+    public Optional<BookingResponse> findByIdempotencyKey(UUID userId, String idempotencyKey,
+                                                          CreateBookingRequest request) {
+        return bookingRepository.findWithSeatsByUserIdAndIdempotencyKey(userId, idempotencyKey)
+                .map(existing -> {
+                    if (!sameRequest(existing, request)) {
+                        throw new ConflictException("Idempotency-Key " + idempotencyKey
+                                + " was already used for a different booking request");
+                    }
+                    log.info("Repeated request with Idempotency-Key {} – returning booking {}",
+                            idempotencyKey, existing.getId());
+                    return BookingResponse.from(existing);
+                });
+    }
+
+    /**
+     * Customer cancels. Allowed while pending or confirmed and before the showtime starts.
+     * Idempotent: cancelling a booking the customer already cancelled returns it again (no new event).
+     */
     @Transactional
     public BookingResponse cancelByUser(UUID bookingId, UUID userId) {
+        MDC.put(CORRELATION_ID, bookingId.toString());
         Booking booking = findOwnedOrThrow(bookingId, userId);
+        if (booking.getStatus() == BookingStatus.CANCELLED && booking.getCancelReason() == CancelReason.USER) {
+            log.info("Booking {} was already cancelled by the customer – nothing to do", bookingId);
+            return BookingResponse.from(booking);
+        }
         if (!booking.getStatus().isActive()) {
             throw new ConflictException("Booking is already " + booking.getStatus());
         }
@@ -294,6 +337,16 @@ public class BookingService {
             }
         }
         return result;
+    }
+
+    private static boolean sameRequest(Booking existing, CreateBookingRequest request) {
+        Set<String> requested = normalise(request.seats()).stream()
+                .map(seat -> key(seat.row(), seat.number()))
+                .collect(Collectors.toSet());
+        Set<String> booked = existing.getSeats().stream()
+                .map(seat -> key(seat.getSeatRow(), seat.getSeatNumber()))
+                .collect(Collectors.toSet());
+        return existing.getShowtimeId().equals(request.showtimeId()) && requested.equals(booked);
     }
 
     private static String key(String row, int number) {
