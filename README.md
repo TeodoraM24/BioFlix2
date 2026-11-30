@@ -79,3 +79,23 @@ ANNA=$(curl -s -X POST localhost:8080/api/dev/token -H 'Content-Type: applicatio
 | Velkomst-mail | Åbn Mailpit efter første kald med `$ANNA` | WELCOME-mail til anna@example.com |
 
 Se hver services README for flere scenarier.
+
+## Automatiske tests
+
+Alle tests kører i GitHub Actions ved hvert push og pull request til `main`, og en fejlet test stopper pipelinen.
+De kræver Docker (Testcontainers starter Postgres, RabbitMQ og Mailpit).
+
+| Niveau | Hvor | Kør lokalt |
+|---|---|---|
+| Unit | `*/src/test/.../service`, `.../messaging`, `.../auth` | `mvn test` i service-mappen |
+| Integration (REST, database, RabbitMQ) | `User-Service-main`, `Notification-Service-main`, `Gateway-Service-main` | `mvn verify` i service-mappen |
+| System (services sammen) | `System-Tests` | `mvn verify` i `System-Tests` |
+
+`System-Tests` bygger de rigtige images for user-service og notification-service ud fra deres Dockerfiles og
+kører dem sammen med hver sin Postgres, én RabbitMQ og Mailpit. Testen opretter, ændrer og sletter brugere i
+user-service og tjekker, at notification-service reagerer korrekt på events: velkomstmail, ny e-mail bruges ved
+senere bookinger, ingen mails efter sletning, og events skrevet mens RabbitMQ er nede leveres bagefter (outbox).
+Første kørsel tager et par minutter, fordi images skal bygges.
+
+Statisk analyse: SonarCloud (organisation `teodoram24`) kører i hver services pipeline med JaCoCo-coverage, og
+pipelinen fejler, hvis quality gate ikke er bestået.

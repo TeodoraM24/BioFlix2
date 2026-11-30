@@ -1,0 +1,42 @@
+name: System tests
+
+# Builds the real user-service and notification-service images and runs them together
+# (Postgres x2, RabbitMQ, Mailpit) to check that they cooperate through events.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'User-Service-main/**'
+      - 'Notification-Service-main/**'
+      - 'System-Tests/**'
+      - '.github/workflows/system-tests.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'User-Service-main/**'
+      - 'Notification-Service-main/**'
+      - 'System-Tests/**'
+      - '.github/workflows/system-tests.yml'
+  workflow_dispatch:
+
+jobs:
+  user-notification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: System-Tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: System-Tests/pom.xml
+      - run: mvn -B verify
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: system-test-reports
+          path: System-Tests/target/surefire-reports/
