@@ -106,8 +106,7 @@ public class IdentityFilter implements GlobalFilter, Ordered {
     }
 
     private static Mono<Void> problem(ServerHttpResponse response, HttpStatusCode status, String detail) {
-        String body = """
-                {"type":"about:blank","title":"%s","status":%d,"detail":"%s"}"""
+        String body = "{\"type\":\"about:blank\",\"title\":\"%s\",\"status\":%d,\"detail\":\"%s\"}"
                 .formatted(HttpStatus.valueOf(status.value()).getReasonPhrase(), status.value(),
                         detail.replace("\"", "'"));
         return write(response, status, body);
