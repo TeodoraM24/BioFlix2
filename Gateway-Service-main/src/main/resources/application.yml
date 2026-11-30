@@ -44,7 +44,8 @@ spring:
             - id: booking-seat-map
               uri: ${BOOKING_SERVICE_URL:http://localhost:8083}
               predicates:
-                - Path=/api/bookings/showtimes/*/seats
+                # booking-service serves /api/v1/bookings; /api/bookings kept for old clients/tests
+                - Path=/api/v1/bookings/showtimes/*/seats,/api/bookings/showtimes/*/seats
                 - Method=GET
               metadata:
                 auth: optional
@@ -52,7 +53,7 @@ spring:
             - id: booking
               uri: ${BOOKING_SERVICE_URL:http://localhost:8083}
               predicates:
-                - Path=/api/bookings/**
+                - Path=/api/v1/bookings/**,/api/bookings/**
               metadata:
                 auth: required
 
