@@ -209,17 +209,39 @@ class NotificationFlowIntegrationTest {
         publish("user.registered", UUID.randomUUID(), userData(user, email, "Anna"));
         await().atMost(WAIT).until(() -> "SENT".equals(statusOf(user, "WELCOME")));
 
-        mvc.perform(get("/api/notifications/me").header("X-User-Id", user.toString()))
+        mvc.perform(get("/api/v1/notifications/me").header("X-User-Id", user.toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].template").value("WELCOME"))
                 .andExpect(jsonPath("$[0].status").value("SENT"));
-        mvc.perform(get("/api/notifications/me")).andExpect(status().isUnauthorized());
-        mvc.perform(get("/api/notifications").header("X-User-Id", user.toString())
+        mvc.perform(get("/api/v1/notifications/me")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/notifications").header("X-User-Id", user.toString())
                         .header("X-User-Role", "CUSTOMER"))
                 .andExpect(status().isForbidden());
-        mvc.perform(get("/api/notifications/users/" + user).header("X-User-Role", "ADMIN"))
+        mvc.perform(get("/api/v1/notifications/users/" + user).header("X-User-Role", "ADMIN"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].recipient").value(email));
+    }
+
+    // ---------------------------------------------------------------- versioning and documentation
+
+    @Test
+    void unversionedPathIsGone() throws Exception {
+        mvc.perform(get("/api/notifications/me").header("X-User-Id", UUID.randomUUID().toString()))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void openApiDocumentDescribesTheV1Endpoints() throws Exception {
+        mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.info.version").value("v1"))
+                .andExpect(jsonPath("$.paths['/api/v1/notifications/me']").exists());
+    }
+
+    @Test
+    void schemaIsCreatedByFlyway() {
+        assertThat(jdbc.queryForObject("SELECT max(version) FROM flyway_schema_history WHERE success",
+                String.class)).isEqualTo("1");
     }
 
     // ---------------------------------------------------------------- helpers

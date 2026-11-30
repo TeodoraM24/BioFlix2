@@ -22,7 +22,7 @@ spring:
             - id: user
               uri: ${USER_SERVICE_URL:http://localhost:8081}
               predicates:
-                - Path=/api/users/**,/api/auth/**,/api/dev/**
+                - Path=/api/v1/users/**,/api/v1/auth/**,/api/v1/dev/**
               metadata:
                 auth: none
 
@@ -80,7 +80,7 @@ spring:
             - id: notification
               uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8086}
               predicates:
-                - Path=/api/notifications/**
+                - Path=/api/v1/notifications/**
               metadata:
                 auth: required
 

@@ -24,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Starts the real gateway with its real route table in front of two small HTTP stubs:
- * a fake user-service (/api/auth/validate) and an echo backend that reports what it received.
+ * a fake user-service (/api/v1/auth/validate) and an echo backend that reports what it received.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class GatewayRoutingIntegrationTest {
@@ -88,7 +88,7 @@ class GatewayRoutingIntegrationTest {
 
     @Test
     void deletedUserGets403() throws Exception {
-        HttpResponse<String> response = send("GET", "/api/notifications/me", "Bearer deleted", false);
+        HttpResponse<String> response = send("GET", "/api/v1/notifications/me", "Bearer deleted", false);
 
         assertThat(response.statusCode()).isEqualTo(403);
         assertThat(response.body()).contains("deleted");
@@ -136,7 +136,7 @@ class GatewayRoutingIntegrationTest {
 
     @Test
     void userRoutesKeepTheTokenForUserServiceToCheck() throws Exception {
-        HttpResponse<String> response = send("GET", "/api/users/me", "Bearer anything", true);
+        HttpResponse<String> response = send("GET", "/api/v1/users/me", "Bearer anything", true);
 
         JsonNode seen = json.readTree(response.body());
         assertThat(seen.get("authorization").asString()).isEqualTo("Bearer anything");

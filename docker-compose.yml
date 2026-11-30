@@ -108,7 +108,9 @@ services:
   # ---------------------------------------------------------------- catalog
 
   catalog-mongo:
-    image: mongo:8
+    # 7.0, not 8: MongoDB 8 refuses to start on Linux kernels 6.19.0-7.0.13 (SERVER-121912), which recent
+    # Docker Desktop versions use. Same version as Catalog's CI and Kubernetes setup.
+    image: mongo:7.0
     # catalog-service connects on port 27018 (fixed in its application.yml)
     command: ["mongod", "--port", "27018", "--bind_ip_all"]
     volumes:
@@ -188,7 +190,7 @@ services:
   # ---------------------------------------------------------------- ticket
 
   ticket-mongo:
-    image: mongo:8
+    image: mongo:7.0   # see catalog-mongo
     volumes:
       - ticket-mongo-data:/data/db
     healthcheck:

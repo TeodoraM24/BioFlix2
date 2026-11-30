@@ -49,7 +49,7 @@ Har du allerede kørt en services egen `docker-compose.yml` med RabbitMQ, så st
 
 Som standard kører systemet uden eksterne konti:
 
-- **Login:** user-service udsteder test-tokens på `POST /api/dev/token` (profilen `dev`).
+- **Login:** user-service udsteder test-tokens på `POST /api/v1/dev/token` (profilen `dev`).
   Brugere med e-mail `admin@bioflix.local` bliver `ADMIN`.
 - **Betaling:** payment-service kalder ikke Stripe (`STRIPE_ENABLED=false`). Brug
   `POST /api/payments/dev/{bookingId}/succeed` eller `/fail` i stedet.
@@ -66,7 +66,7 @@ docker compose up --build -d
 ## Prøv det af
 
 ```bash
-ANNA=$(curl -s -X POST localhost:8080/api/dev/token -H 'Content-Type: application/json' \
+ANNA=$(curl -s -X POST localhost:8080/api/v1/dev/token -H 'Content-Type: application/json' \
   -d '{"sub":"auth0|anna","email":"anna@example.com","name":"Anna Hansen"}' | jq -r .access_token)
 ```
 
@@ -75,7 +75,7 @@ ANNA=$(curl -s -X POST localhost:8080/api/dev/token -H 'Content-Type: applicatio
 | Film uden login | `curl localhost:8080/api/v1/movies` | `200`, demo-film |
 | Bookinger uden login | `curl -i localhost:8080/api/bookings/me` | `401` fra gatewayen |
 | Bookinger med login | `curl -H "Authorization: Bearer $ANNA" localhost:8080/api/bookings/me` | `200`, `[]` |
-| Forfalsket admin | `curl -i -H "Authorization: Bearer $ANNA" -H 'X-User-Role: ADMIN' localhost:8080/api/notifications` | `403` |
+| Forfalsket admin | `curl -i -H "Authorization: Bearer $ANNA" -H 'X-User-Role: ADMIN' localhost:8080/api/v1/notifications` | `403` |
 | Velkomst-mail | Åbn Mailpit efter første kald med `$ANNA` | WELCOME-mail til anna@example.com |
 
 Se hver services README for flere scenarier.

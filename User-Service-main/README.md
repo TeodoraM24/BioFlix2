@@ -14,8 +14,8 @@ docker compose up --build
 
 | Hvad | URL |
 |---|---|
-| API | http://localhost:8081/api/users/me (header `Authorization: Bearer <token>`) |
-| Dev-token | `POST http://localhost:8081/api/dev/token` (kun profil `dev`) |
+| API | http://localhost:8081/api/v1/users/me (header `Authorization: Bearer <token>`) |
+| Dev-token | `POST http://localhost:8081/api/v1/dev/token` (kun profil `dev`) |
 | RabbitMQ UI | http://localhost:15672 (guest / guest) |
 | Postgres | `localhost:5435`, db `users_db` (postgres / postgres) |
 
@@ -49,44 +49,44 @@ Kør alle kommandoer i **samme** terminalfane, så variablerne bevares.
 
 **Tokens** – en almindelig bruger og en admin:
 ```bash
-ANNA=$(curl -s -X POST localhost:8081/api/dev/token -H 'Content-Type: application/json' -d '{"sub":"auth0|anna","email":"anna@example.com","name":"Anna Hansen"}' | jq -r .access_token)
-ADMIN=$(curl -s -X POST localhost:8081/api/dev/token -H 'Content-Type: application/json' -d '{"sub":"auth0|admin","email":"admin@bioflix.local","name":"Admin"}' | jq -r .access_token)
+ANNA=$(curl -s -X POST localhost:8081/api/v1/dev/token -H 'Content-Type: application/json' -d '{"sub":"auth0|anna","email":"anna@example.com","name":"Anna Hansen"}' | jq -r .access_token)
+ADMIN=$(curl -s -X POST localhost:8081/api/v1/dev/token -H 'Content-Type: application/json' -d '{"sub":"auth0|admin","email":"admin@bioflix.local","name":"Admin"}' | jq -r .access_token)
 ```
 
 **A. Første login** – opretter brugeren og sender `user.registered`. Gem Annas UUID; velkomstmailen dukker op i Mailpit:
 ```bash
-ANNA_ID=$(curl -s -H "Authorization: Bearer $ANNA" localhost:8081/api/auth/validate | jq -r .userId); echo $ANNA_ID
+ANNA_ID=$(curl -s -H "Authorization: Bearer $ANNA" localhost:8081/api/v1/auth/validate | jq -r .userId); echo $ANNA_ID
 ```
 
 **B. Opdater profil** – sender `user.updated`, og notification-service gemmer telefonnummeret:
 ```bash
-curl -X PUT -H "Authorization: Bearer $ANNA" -H 'Content-Type: application/json' localhost:8081/api/users/me -d '{"email":"anna@example.com","fullName":"Anna Hansen","phone":"+4512345678","smsOptIn":true}'
+curl -X PUT -H "Authorization: Bearer $ANNA" -H 'Content-Type: application/json' localhost:8081/api/v1/users/me -d '{"email":"anna@example.com","fullName":"Anna Hansen","phone":"+4512345678","smsOptIn":true}'
 ```
 Samme kald igen uden ændringer sender intet event. `"smsOptIn":true` uden `phone` giver 400.
 
 **C. Ugyldigt input** – forvent 400 med en `errors`-liste:
 ```bash
-curl -X PUT -H "Authorization: Bearer $ANNA" -H 'Content-Type: application/json' localhost:8081/api/users/me -d '{"email":"nope","fullName":""}'
+curl -X PUT -H "Authorization: Bearer $ANNA" -H 'Content-Type: application/json' localhost:8081/api/v1/users/me -d '{"email":"nope","fullName":""}'
 ```
 
 **D. Adgangsregler**
 
 | Kommando | Forventet |
 |---|---|
-| `curl -i localhost:8081/api/users/me` | 401, intet token |
-| `curl -i -H "Authorization: Bearer abc" localhost:8081/api/users/me` | 401, ugyldigt token |
-| `curl -i -H "Authorization: Bearer $ANNA" localhost:8081/api/users` | 403, ikke admin |
-| `curl -H "Authorization: Bearer $ADMIN" localhost:8081/api/users` | 200, liste over brugere |
+| `curl -i localhost:8081/api/v1/users/me` | 401, intet token |
+| `curl -i -H "Authorization: Bearer abc" localhost:8081/api/v1/users/me` | 401, ugyldigt token |
+| `curl -i -H "Authorization: Bearer $ANNA" localhost:8081/api/v1/users` | 403, ikke admin |
+| `curl -H "Authorization: Bearer $ADMIN" localhost:8081/api/v1/users` | 200, liste over brugere |
 
 **E. Skift rolle** (som admin):
 ```bash
-curl -X PUT -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/json' localhost:8081/api/users/$ANNA_ID/role -d '{"role":"ADMIN"}'
+curl -X PUT -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/json' localhost:8081/api/v1/users/$ANNA_ID/role -d '{"role":"ADMIN"}'
 ```
 
 **F. Slet konto** – sender `user.deleted`. Forvent 204, og derefter 403 "This account has been deleted":
 ```bash
-curl -i -X DELETE -H "Authorization: Bearer $ANNA" localhost:8081/api/users/me
-curl -H "Authorization: Bearer $ANNA" localhost:8081/api/auth/validate
+curl -i -X DELETE -H "Authorization: Bearer $ANNA" localhost:8081/api/v1/users/me
+curl -H "Authorization: Bearer $ANNA" localhost:8081/api/v1/auth/validate
 ```
 En slettet bruger forbliver blokeret – brug et nyt `sub` (fx `auth0|anna2`) for at teste forfra.
 
@@ -99,8 +99,8 @@ En slettet bruger forbliver blokeret – brug et nyt `sub` (fx `auth0|anna2`) fo
 
 | Test | Sådan | Forventet |
 |---|---|---|
-| Token uden e-mail | Token med kun `{"sub":"auth0|x"}`, kald `/api/auth/validate` | 401 |
-| E-mail optaget, anden case | Token med `"sub":"auth0|other","email":"ANNA@example.com"`, kald `/api/auth/validate` | 409 |
+| Token uden e-mail | Token med kun `{"sub":"auth0|x"}`, kald `/api/v1/auth/validate` | 401 |
+| E-mail optaget, anden case | Token med `"sub":"auth0|other","email":"ANNA@example.com"`, kald `/api/v1/auth/validate` | 409 |
 | E-mail fri efter sletning | Slet Anna (F), gentag rækken ovenfor | 200 |
 
 ### Hvor kan man se resultatet
@@ -114,7 +114,7 @@ En slettet bruger forbliver blokeret – brug et nyt `sub` (fx `auth0|anna2`) fo
 ## Arkitektur
 
 ```
- API gateway ──GET /api/auth/validate──► user-service ──► users (Postgres)
+ API gateway ──GET /api/v1/auth/validate──► user-service ──► users (Postgres)
                                               │  samme transaktion
                                               ▼
                                          outbox_events ──OutboxRelay (hvert sekund)──► cinema.events (topic)
@@ -129,12 +129,12 @@ En slettet bruger forbliver blokeret – brug et nyt `sub` (fx `auth0|anna2`) fo
 | `outbox_events` | `id` (= eventId), `aggregate_id` (users.id), `event_type`, `payload` (jsonb, hele envelope’en), `created_at`, `published_at` (+ `attempts`, `last_error`) |
 
 E-mail er unik uden forskel på store/små bogstaver blandt brugere der ikke er slettet
-(`users_email_active` i `schema.sql` – et partielt indeks, som Hibernate ikke selv kan lave).
+(`users_email_active`, et partielt indeks i migrationen).
 Afvigelse fra HTML-modellen: `role` er `varchar` + check i stedet for en Postgres-enum.
 
 ### Login-flow
 1. Brugeren logger ind hos Auth0 og får et access token.
-2. Gatewayen kalder `GET /api/auth/validate` med tokenet. Spring Security tjekker signatur (JWKS), issuer, audience og udløb.
+2. Gatewayen kalder `GET /api/v1/auth/validate` med tokenet. Spring Security tjekker signatur (JWKS), issuer, audience og udløb.
 3. Første gang oprettes brugeren i `users` (+ `user.registered`). Svaret indeholder vores interne `userId` (UUID)
    og `role`, som gatewayen sender videre som `X-User-Id` / `X-User-Role`.
 
@@ -165,17 +165,21 @@ E-mailen bliver dermed fri til en ny konto. Uden tombstone ville gatewayens næs
 Auth0-token bare oprette brugeren igen – et slettet Auth0-id får `403`. (Brugeren skal også slettes i Auth0 – Management API, ikke lavet endnu.)
 
 ## REST-endpoints
-Alle kræver `Authorization: Bearer <token>`.
+Alle kræver `Authorization: Bearer <token>`. API’et er versioneret i stien (`/api/v1/...`). En ændring der
+ikke er bagudkompatibel kommer som `/api/v2/...` ved siden af v1, så klienter kan skifte i deres eget tempo.
+
+Swagger UI: http://localhost:8081/swagger-ui.html (OpenAPI-JSON: `/v3/api-docs`). Klik *Authorize* og indsæt et
+token fra `POST /api/v1/dev/token` for at prøve endpoints direkte.
 
 | Metode | Sti | Adgang |
 |---|---|---|
-| GET | `/api/auth/validate` | Alle (kaldes af gatewayen) – returnerer `userId`, `role` |
-| GET / PUT / DELETE | `/api/users/me` | Egen profil (oprettes ved første kald). PUT-body: `{"email","fullName","phone","smsOptIn"}` – `smsOptIn: true` kræver telefonnummer |
-| GET | `/api/users` | `ADMIN` |
-| GET | `/api/users/{id}` | `ADMIN` eller brugeren selv (`id` er en UUID) |
-| PUT | `/api/users/{id}/role` | `ADMIN` – body `{"role":"ADMIN"}` (kan ikke fjerne sin egen admin-rolle) |
-| DELETE | `/api/users/{id}` | `ADMIN` |
-| POST | `/api/dev/token` | Kun profil `dev` – body `{"sub","email","name"}` |
+| GET | `/api/v1/auth/validate` | Alle (kaldes af gatewayen) – returnerer `userId`, `role` |
+| GET / PUT / DELETE | `/api/v1/users/me` | Egen profil (oprettes ved første kald). PUT-body: `{"email","fullName","phone","smsOptIn"}` – `smsOptIn: true` kræver telefonnummer |
+| GET | `/api/v1/users` | `ADMIN` |
+| GET | `/api/v1/users/{id}` | `ADMIN` eller brugeren selv (`id` er en UUID) |
+| PUT | `/api/v1/users/{id}/role` | `ADMIN` – body `{"role":"ADMIN"}` (kan ikke fjerne sin egen admin-rolle) |
+| DELETE | `/api/v1/users/{id}` | `ADMIN` |
+| POST | `/api/v1/dev/token` | Kun profil `dev` – body `{"sub","email","name"}` |
 
 Rollen gemmes i vores egen `users`-tabel (ikke i Auth0). Første admin: `ADMIN_EMAILS`, derefter `PUT /{id}/role`.
 
@@ -228,5 +232,10 @@ exports.onExecutePostLogin = async (event, api) => {
 | `DEV_JWT_SECRET` | en lokal standardnøgle – kun brugt i `dev` |
 | `OUTBOX_POLL_INTERVAL` | `1000` ms |
 
-> Skemaet oprettes med `ddl-auto: update` + `schema.sql`. Har du en gammel `users_db` hvor `id` er et tal,
-> så nulstil den én gang (`docker compose down -v && docker compose up -d user-db`) – id’et er nu en UUID.
+## Database-versionering
+Skemaet ejes af **Flyway**: `src/main/resources/db/migration/V1__init.sql` køres ved opstart, og Hibernate
+validerer kun (`ddl-auto: validate`). En ændring af skemaet er en ny fil, fx `V2__add_birthdate.sql` – en
+migration der er kørt, ændres aldrig. `flyway_schema_history` viser hvilke versioner databasen har.
+
+En lokal `users_db` der blev oprettet af Hibernate før Flyway, regnes som V1 (`baseline-on-migrate`).
+Giver den fejl ved opstart, så nulstil den én gang: `docker compose down -v && docker compose up -d user-db`.

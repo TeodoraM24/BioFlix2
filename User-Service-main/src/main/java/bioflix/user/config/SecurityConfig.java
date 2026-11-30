@@ -21,8 +21,9 @@ public class SecurityConfig {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/actuator/health", "/actuator/info").permitAll()
+                        .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         // Only exists in the "dev" profile (DevTokenController) – 404 otherwise
-                        .requestMatchers(HttpMethod.POST, "/api/dev/token").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/dev/token").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth -> oauth.jwt(Customizer.withDefaults()));
         return http.build();

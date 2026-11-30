@@ -19,7 +19,7 @@ import java.nio.charset.StandardCharsets;
 /**
  * ONLY for local development and tests (profile "dev"): tokens are signed with a shared secret
  * instead of coming from Auth0, so the service can be tried without an Auth0 tenant.
- * Get a token from POST /api/dev/token. Never enable this profile in production.
+ * Get a token from POST /api/v1/dev/token. Never enable this profile in production.
  */
 @Configuration
 @Profile("dev")

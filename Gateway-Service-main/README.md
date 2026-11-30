@@ -13,7 +13,7 @@ For hver request:
 1. Gatewayen finder ruten ud fra stien (se tabellen nedenfor).
 2. **`X-User-Id` og `X-User-Role` fra klienten fjernes altid.** Klienten kan derfor ikke selv sende
    `X-User-Role: ADMIN`.
-3. Kræver ruten login, kalder gatewayen `GET user-service/api/auth/validate` med klientens
+3. Kræver ruten login, kalder gatewayen `GET user-service/api/v1/auth/validate` med klientens
    `Authorization`-header.
    - **200:** svaret indeholder `userId` og `role`, som sættes som `X-User-Id` / `X-User-Role`, og requesten sendes videre.
    - **4xx** (ugyldigt token, slettet bruger): user-service’s status og besked sendes uændret tilbage til klienten.
@@ -31,7 +31,7 @@ For at det er sikkert, må de andre services **ikke kunne nås udefra**. I compo
 
 | Sti | Service | Login |
 |---|---|---|
-| `/api/users/**`, `/api/auth/**`, `/api/dev/**` | user (8081) | `none`: user-service validerer selv tokenet |
+| `/api/v1/users/**`, `/api/v1/auth/**`, `/api/v1/dev/**` | user (8081) | `none`: user-service validerer selv tokenet |
 | `GET /api/v1/movies/**`, `/api/v1/halls/**`, `/api/v1/showtimes/**` | catalog (8082) | `optional`: headers sættes kun, hvis der er et token |
 | Andre metoder på de samme stier | catalog (8082) | `required`: catalog kræver derefter `ADMIN` |
 | `GET /api/bookings/showtimes/{id}/seats` | booking (8083) | `optional`: sædekortet er offentligt |
@@ -39,7 +39,7 @@ For at det er sikkert, må de andre services **ikke kunne nås udefra**. I compo
 | `/api/payments/webhook/**` | payment (8084) | `none`: Stripe kalder, beskyttet af `Stripe-Signature` |
 | `/api/payments/**` | payment (8084) | `required` |
 | `/api/v1/tickets/**` | ticket (8085) | `required` |
-| `/api/notifications/**` | notification (8086) | `required` |
+| `/api/v1/notifications/**` | notification (8086) | `required` |
 
 Ruterne står i `src/main/resources/application.yml`. `metadata.auth` styrer login-kravet, og mangler den, er
 standarden `required`. Gatewayen tjekker ikke roller. Det gør hver service selv (ejer eller `ADMIN`).
@@ -73,7 +73,7 @@ falder tilbage til systemets DNS.
 Start user-service med profilen `dev` (se dens README) og mindst én anden service, fx booking.
 
 ```bash
-ANNA=$(curl -s -X POST localhost:8080/api/dev/token -H 'Content-Type: application/json' \
+ANNA=$(curl -s -X POST localhost:8080/api/v1/dev/token -H 'Content-Type: application/json' \
   -d '{"sub":"auth0|anna","email":"anna@example.com","name":"Anna Hansen"}' | jq -r .access_token)
 ```
 

@@ -29,7 +29,7 @@ public class UserServiceClient {
 
     public Mono<Identity> validate(String authorization) {
         return client.get()
-                .uri("/api/auth/validate")
+                .uri("/api/v1/auth/validate")
                 .header(HttpHeaders.AUTHORIZATION, authorization)
                 .exchangeToMono(response -> {
                     if (response.statusCode().is2xxSuccessful()) {

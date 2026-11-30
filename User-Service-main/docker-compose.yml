@@ -1,8 +1,8 @@
 # Local development environment for user-service.
 #   docker compose up --build
 #
-#   API:          http://localhost:8081/api/users/me   (header Authorization: Bearer <token>)
-#   Dev token:    POST http://localhost:8081/api/dev/token   (profile "dev", no Auth0 needed)
+#   API:          http://localhost:8081/api/v1/users/me   (header Authorization: Bearer <token>)
+#   Dev token:    POST http://localhost:8081/api/v1/dev/token   (profile "dev", no Auth0 needed)
 #   RabbitMQ UI:  http://localhost:15672   (guest / guest)
 #   Postgres:     localhost:5435  (postgres / postgres, db users_db)
 #

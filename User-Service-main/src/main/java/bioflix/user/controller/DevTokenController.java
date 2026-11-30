@@ -20,7 +20,7 @@ import java.util.Map;
 
 @RestController
 @Profile("dev")
-@RequestMapping("/api/dev")
+@RequestMapping("/api/v1/dev")
 public class DevTokenController {
 
     private final JwtEncoder jwtEncoder;

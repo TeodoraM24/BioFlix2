@@ -21,7 +21,7 @@ import java.util.UUID;
  * X-User-Id and X-User-Role – this service trusts those headers and is not exposed directly.
  */
 @RestController
-@RequestMapping("/api/notifications")
+@RequestMapping("/api/v1/notifications")
 public class NotificationController {
 
     private static final String ADMIN = "ADMIN";

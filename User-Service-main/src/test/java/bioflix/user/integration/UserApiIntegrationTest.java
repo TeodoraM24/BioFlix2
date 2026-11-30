@@ -87,8 +87,8 @@ class UserApiIntegrationTest {
 
     @Test
     void requestWithoutTokenIsUnauthorized() throws Exception {
-        mvc.perform(get("/api/users/me")).andExpect(status().isUnauthorized());
-        mvc.perform(get("/api/auth/validate")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/users/me")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/auth/validate")).andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -97,7 +97,7 @@ class UserApiIntegrationTest {
                 "an-attacker-who-guessed-wrong-0123456789".getBytes(StandardCharsets.UTF_8), "HmacSHA256")));
         String forged = encode(attacker, claims("auth0|eve", "admin@test.local", "Eve", Instant.now().plusSeconds(600)));
 
-        mvc.perform(get("/api/users/me").header("Authorization", "Bearer " + forged))
+        mvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + forged))
                 .andExpect(status().isUnauthorized());
         assertThat(userCount("auth0|eve")).isZero();
     }
@@ -106,20 +106,20 @@ class UserApiIntegrationTest {
     void expiredTokenIsUnauthorized() throws Exception {
         String expired = encode(jwtEncoder, claims("auth0|late", "late@example.com", "Late", Instant.now().minusSeconds(120)));
 
-        mvc.perform(get("/api/users/me").header("Authorization", "Bearer " + expired))
+        mvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + expired))
                 .andExpect(status().isUnauthorized());
     }
 
     @Test
     void tokenWithoutEmailClaimIsUnauthorized() throws Exception {
-        mvc.perform(get("/api/users/me").header("Authorization", "Bearer " + token("auth0|" + UUID.randomUUID(), null, "No Mail")))
+        mvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + token("auth0|" + UUID.randomUUID(), null, "No Mail")))
                 .andExpect(status().isUnauthorized());
     }
 
     @Test
     void devTokenEndpointIssuesAWorkingToken() throws Exception {
         String sub = "auth0|" + UUID.randomUUID();
-        String body = mvc.perform(post("/api/dev/token").contentType(MediaType.APPLICATION_JSON)
+        String body = mvc.perform(post("/api/v1/dev/token").contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"sub":"%s","email":"%s@example.com","name":"Dev User"}
                                 """.formatted(sub, sub.substring(6))))
@@ -127,7 +127,7 @@ class UserApiIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         String token = jsonMapper.readTree(body).get("access_token").asString();
 
-        mvc.perform(get("/api/users/me").header("Authorization", "Bearer " + token))
+        mvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.fullName").value("Dev User"));
     }
@@ -138,7 +138,7 @@ class UserApiIntegrationTest {
     void firstLoginStoresUserAndPublishesUserRegistered() throws Exception {
         TestUser anna = newUser("Anna Hansen");
 
-        JsonNode me = json(mvc.perform(get("/api/users/me").header("Authorization", anna.bearer()))
+        JsonNode me = json(mvc.perform(get("/api/v1/users/me").header("Authorization", anna.bearer()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value(anna.email()))
                 .andExpect(jsonPath("$.role").value("CUSTOMER")));
@@ -166,7 +166,7 @@ class UserApiIntegrationTest {
     void secondLoginDoesNotCreateAnotherUserOrEvent() throws Exception {
         TestUser anna = newUser("Anna");
         String userId = loginAndGetId(anna);
-        mvc.perform(get("/api/users/me").header("Authorization", anna.bearer())).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/users/me").header("Authorization", anna.bearer())).andExpect(status().isOk());
 
         assertThat(userCount(anna.sub())).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM outbox_events WHERE aggregate_id = ?::uuid",
@@ -178,7 +178,7 @@ class UserApiIntegrationTest {
         TestUser anna = newUser("Anna");
         String userId = loginAndGetId(anna);
 
-        mvc.perform(get("/api/auth/validate").header("Authorization", anna.bearer()))
+        mvc.perform(get("/api/v1/auth/validate").header("Authorization", anna.bearer()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.userId").value(userId))
                 .andExpect(jsonPath("$.role").value("CUSTOMER"))
@@ -193,7 +193,7 @@ class UserApiIntegrationTest {
         String userId = loginAndGetId(anna);
         String newEmail = "new-" + anna.email();
 
-        mvc.perform(put("/api/users/me").header("Authorization", anna.bearer())
+        mvc.perform(put("/api/v1/users/me").header("Authorization", anna.bearer())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"email":"%s","fullName":"Anna Hansen","phone":"+45 12345678","smsOptIn":true}
@@ -212,13 +212,13 @@ class UserApiIntegrationTest {
     void invalidProfileUpdateIsBadRequest() throws Exception {
         TestUser anna = newUser("Anna");
 
-        mvc.perform(put("/api/users/me").header("Authorization", anna.bearer())
+        mvc.perform(put("/api/v1/users/me").header("Authorization", anna.bearer())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"email":"not-an-email","fullName":"Anna"}
                                 """))
                 .andExpect(status().isBadRequest());
-        mvc.perform(put("/api/users/me").header("Authorization", anna.bearer())
+        mvc.perform(put("/api/v1/users/me").header("Authorization", anna.bearer())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"email":"%s","fullName":"Anna","smsOptIn":true}
@@ -233,7 +233,7 @@ class UserApiIntegrationTest {
         loginAndGetId(anna);
         loginAndGetId(bob);
 
-        mvc.perform(put("/api/users/me").header("Authorization", bob.bearer())
+        mvc.perform(put("/api/v1/users/me").header("Authorization", bob.bearer())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"email":"%s","fullName":"Bob"}
@@ -250,14 +250,14 @@ class UserApiIntegrationTest {
         String annaId = loginAndGetId(anna);
         String bobId = loginAndGetId(bob);
 
-        mvc.perform(get("/api/users").header("Authorization", anna.bearer())).andExpect(status().isForbidden());
-        mvc.perform(get("/api/users/" + bobId).header("Authorization", anna.bearer())).andExpect(status().isForbidden());
-        mvc.perform(put("/api/users/" + annaId + "/role").header("Authorization", anna.bearer())
+        mvc.perform(get("/api/v1/users").header("Authorization", anna.bearer())).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/users/" + bobId).header("Authorization", anna.bearer())).andExpect(status().isForbidden());
+        mvc.perform(put("/api/v1/users/" + annaId + "/role").header("Authorization", anna.bearer())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"ADMIN\"}"))
                 .andExpect(status().isForbidden());
-        mvc.perform(delete("/api/users/" + bobId).header("Authorization", anna.bearer())).andExpect(status().isForbidden());
+        mvc.perform(delete("/api/v1/users/" + bobId).header("Authorization", anna.bearer())).andExpect(status().isForbidden());
 
-        mvc.perform(get("/api/users/" + annaId).header("Authorization", anna.bearer())).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/users/" + annaId).header("Authorization", anna.bearer())).andExpect(status().isOk());
     }
 
     @Test
@@ -269,14 +269,14 @@ class UserApiIntegrationTest {
         TestUser anna = newUser("Anna");
         String annaId = loginAndGetId(anna);
 
-        mvc.perform(get("/api/auth/validate").header("Authorization", admin.bearer()))
+        mvc.perform(get("/api/v1/auth/validate").header("Authorization", admin.bearer()))
                 .andExpect(jsonPath("$.role").value("ADMIN"));
-        mvc.perform(get("/api/users").header("Authorization", admin.bearer())).andExpect(status().isOk());
-        mvc.perform(put("/api/users/" + annaId + "/role").header("Authorization", admin.bearer())
+        mvc.perform(get("/api/v1/users").header("Authorization", admin.bearer())).andExpect(status().isOk());
+        mvc.perform(put("/api/v1/users/" + annaId + "/role").header("Authorization", admin.bearer())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"ADMIN\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("ADMIN"));
-        mvc.perform(put("/api/users/" + adminId + "/role").header("Authorization", admin.bearer())
+        mvc.perform(put("/api/v1/users/" + adminId + "/role").header("Authorization", admin.bearer())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"CUSTOMER\"}"))
                 .andExpect(status().isForbidden());
     }
@@ -288,10 +288,10 @@ class UserApiIntegrationTest {
         TestUser anna = newUser("Anna");
         String userId = loginAndGetId(anna);
 
-        mvc.perform(delete("/api/users/me").header("Authorization", anna.bearer())).andExpect(status().isNoContent());
+        mvc.perform(delete("/api/v1/users/me").header("Authorization", anna.bearer())).andExpect(status().isNoContent());
 
-        mvc.perform(get("/api/users/me").header("Authorization", anna.bearer())).andExpect(status().isForbidden());
-        mvc.perform(get("/api/auth/validate").header("Authorization", anna.bearer())).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/users/me").header("Authorization", anna.bearer())).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/auth/validate").header("Authorization", anna.bearer())).andExpect(status().isForbidden());
         assertThat(jdbc.queryForObject("SELECT email FROM users WHERE id = ?::uuid", String.class, userId))
                 .isEqualTo("deleted-" + userId + "@deleted.invalid");
 
@@ -305,12 +305,37 @@ class UserApiIntegrationTest {
     void emailOfDeletedUserCanBeUsedAgain() throws Exception {
         TestUser anna = newUser("Anna");
         loginAndGetId(anna);
-        mvc.perform(delete("/api/users/me").header("Authorization", anna.bearer())).andExpect(status().isNoContent());
+        mvc.perform(delete("/api/v1/users/me").header("Authorization", anna.bearer())).andExpect(status().isNoContent());
 
         TestUser newAnna = new TestUser("auth0|" + UUID.randomUUID(), anna.email(), null);
         newAnna = new TestUser(newAnna.sub(), newAnna.email(), token(newAnna.sub(), newAnna.email(), "Anna Again"));
 
-        mvc.perform(get("/api/users/me").header("Authorization", newAnna.bearer())).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/users/me").header("Authorization", newAnna.bearer())).andExpect(status().isOk());
+    }
+
+    // ---------------------------------------------------------------- versioning and documentation
+
+    @Test
+    void unversionedPathIsGone() throws Exception {
+        TestUser anna = newUser("Anna");
+
+        mvc.perform(get("/api/users/me").header("Authorization", anna.bearer())).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void openApiDocumentIsPublicAndDescribesTheV1Endpoints() throws Exception {
+        mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.info.version").value("v1"))
+                .andExpect(jsonPath("$.paths['/api/v1/users/me']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/validate']").exists())
+                .andExpect(jsonPath("$.components.securitySchemes.bearer.scheme").value("bearer"));
+    }
+
+    @Test
+    void schemaIsCreatedByFlyway() {
+        assertThat(jdbc.queryForObject("SELECT max(version) FROM flyway_schema_history WHERE success",
+                String.class)).isEqualTo("1");
     }
 
     // ---------------------------------------------------------------- helpers
@@ -328,7 +353,7 @@ class UserApiIntegrationTest {
     }
 
     private String loginAndGetId(TestUser user) throws Exception {
-        return json(mvc.perform(get("/api/users/me").header("Authorization", user.bearer()))
+        return json(mvc.perform(get("/api/v1/users/me").header("Authorization", user.bearer()))
                 .andExpect(status().isOk())).get("id").asString();
     }
 

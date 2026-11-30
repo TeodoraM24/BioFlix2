@@ -1,7 +1,7 @@
 # Local development environment for notification-service.
 #   docker compose up --build
 #
-#   API:                 http://localhost:8086/api/notifications/me   (header X-User-Id)
+#   API:                 http://localhost:8086/api/v1/notifications/me   (header X-User-Id)
 #   RabbitMQ UI:         http://localhost:15672   (guest / guest)
 #   Mailpit (the inbox): http://localhost:8025
 #   Postgres:            localhost:5434  (postgres / postgres, db notifications_db)

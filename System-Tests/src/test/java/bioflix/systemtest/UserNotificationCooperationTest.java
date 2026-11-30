@@ -127,7 +127,7 @@ class UserNotificationCooperationTest {
         JsonNode mail = awaitMail(anna.email(), "Velkommen til BioFlix");
         assertThat(mail).isNotNull();
 
-        JsonNode log = JSON.readTree(get(notificationUrl("/api/notifications/me"), "X-User-Id", anna.userId()).body());
+        JsonNode log = JSON.readTree(get(notificationUrl("/api/v1/notifications/me"), "X-User-Id", anna.userId()).body());
         assertThat(log).hasSize(1);
         assertThat(log.get(0).get("template").asString()).isEqualTo("WELCOME");
         assertThat(log.get(0).get("status").asString()).isEqualTo("SENT");
@@ -141,7 +141,7 @@ class UserNotificationCooperationTest {
         String newEmail = "new-" + anna.email();
 
         long acked = notificationAcks();
-        HttpResponse<String> update = send(HttpRequest.newBuilder(URI.create(userUrl("/api/users/me")))
+        HttpResponse<String> update = send(HttpRequest.newBuilder(URI.create(userUrl("/api/v1/users/me")))
                 .header("Authorization", "Bearer " + anna.token())
                 .header("Content-Type", "application/json")
                 .PUT(HttpRequest.BodyPublishers.ofString("""
@@ -162,7 +162,7 @@ class UserNotificationCooperationTest {
         awaitMail(anna.email(), "Velkommen til BioFlix");
 
         long acked = notificationAcks();
-        HttpResponse<String> deleted = send(HttpRequest.newBuilder(URI.create(userUrl("/api/users/me")))
+        HttpResponse<String> deleted = send(HttpRequest.newBuilder(URI.create(userUrl("/api/v1/users/me")))
                 .header("Authorization", "Bearer " + anna.token())
                 .DELETE());
         assertThat(deleted.statusCode()).isEqualTo(204);
@@ -199,7 +199,7 @@ class UserNotificationCooperationTest {
     private TestUser register(String name) throws Exception {
         String sub = "auth0|" + UUID.randomUUID();
         String email = "u-" + UUID.randomUUID().toString().substring(0, 8) + "@system.test";
-        HttpResponse<String> tokenResponse = send(HttpRequest.newBuilder(URI.create(userUrl("/api/dev/token")))
+        HttpResponse<String> tokenResponse = send(HttpRequest.newBuilder(URI.create(userUrl("/api/v1/dev/token")))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString("""
                         {"sub":"%s","email":"%s","name":"%s"}
@@ -207,7 +207,7 @@ class UserNotificationCooperationTest {
         assertThat(tokenResponse.statusCode()).isEqualTo(200);
         String token = JSON.readTree(tokenResponse.body()).get("access_token").asString();
 
-        HttpResponse<String> me = get(userUrl("/api/users/me"), "Authorization", "Bearer " + token);
+        HttpResponse<String> me = get(userUrl("/api/v1/users/me"), "Authorization", "Bearer " + token);
         assertThat(me.statusCode()).isEqualTo(200);
         return new TestUser(JSON.readTree(me.body()).get("id").asString(), email, token);
     }

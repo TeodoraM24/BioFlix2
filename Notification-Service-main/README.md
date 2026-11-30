@@ -14,7 +14,7 @@ docker compose up --build
 
 | Hvad | URL |
 |---|---|
-| API | http://localhost:8086/api/notifications/me (header `X-User-Id: <uuid>`) |
+| API | http://localhost:8086/api/v1/notifications/me (header `X-User-Id: <uuid>`) |
 | Mailpit – indbakken | http://localhost:8025 |
 | RabbitMQ UI | http://localhost:15672 (guest / guest) |
 | Postgres | `localhost:5434`, db `notifications_db` (postgres / postgres) |
@@ -84,11 +84,11 @@ Publicér derefter B med nyt `eventId` – der må ikke sendes nogen mail.
 - **Mails:** Mailpit, http://localhost:8025.
 - **Notifikationslog for en bruger** – hver række skal have `status: SENT` og `attempts: 1`:
   ```bash
-  curl -H "X-User-Id: a91e44f0-1111-4c55-9a43-5d1b7f0e9a21" localhost:8086/api/notifications/me
+  curl -H "X-User-Id: a91e44f0-1111-4c55-9a43-5d1b7f0e9a21" localhost:8086/api/v1/notifications/me
   ```
 - **Som admin** (status `QUEUED`, `SENT` eller `FAILED`):
   ```bash
-  curl -H "X-User-Role: ADMIN" "localhost:8086/api/notifications?status=FAILED"
+  curl -H "X-User-Role: ADMIN" "localhost:8086/api/v1/notifications?status=FAILED"
   ```
 - **Dead-letter queue:** RabbitMQ UI → *Queues* → `notification-service.events.dlq` → *Get messages* (F, G og H).
 - **Konsollen:** hvert event logger `Received …` og `Sent …`, eller `Rejecting` / `Giving up` ved fejl.
@@ -159,13 +159,15 @@ prøves igen ikke blokerer de andre. Hver consumer bruger to DB-forbindelser (in
 
 ## REST-endpoints
 Gatewayen validerer tokenet (via user-service) og sender `X-User-Id` (UUID) og `X-User-Role` videre.
+API’et er versioneret i stien (`/api/v1/...`). Swagger UI: http://localhost:8086/swagger-ui.html
+(OpenAPI-JSON: `/v3/api-docs`).
 
 | Metode | Sti | Adgang |
 |---|---|---|
-| GET | `/api/notifications/me` | Den kaldende bruger (`X-User-Id`) |
-| GET | `/api/notifications/{id}` | Ejeren eller `ADMIN` |
-| GET | `/api/notifications?status=FAILED` | `ADMIN` – seneste 100, evt. filtreret på status (`QUEUED`/`SENT`/`FAILED`) |
-| GET | `/api/notifications/users/{userId}` | `ADMIN` |
+| GET | `/api/v1/notifications/me` | Den kaldende bruger (`X-User-Id`) |
+| GET | `/api/v1/notifications/{id}` | Ejeren eller `ADMIN` |
+| GET | `/api/v1/notifications?status=FAILED` | `ADMIN` – seneste 100, evt. filtreret på status (`QUEUED`/`SENT`/`FAILED`) |
+| GET | `/api/v1/notifications/users/{userId}` | `ADMIN` |
 
 ## Event-kontrakt
 Som i `cinema-data-model.html` (del 3). Alle events på `cinema.events` har samme envelope. Routing key = `type`.
@@ -212,5 +214,10 @@ Servicen publicerer ingen events.
 
 I produktion: peg `MAIL_*` på Postmark eller Amazon SES (begge har SMTP).
 
-> Skemaet oprettes med `ddl-auto: update` + `schema.sql` (partielle indekser). De gamle tabeller
-> `notification_log` og `user_contacts` bruges ikke længere og kan droppes.
+## Database-versionering
+Skemaet ejes af **Flyway**: `src/main/resources/db/migration/V1__init.sql` køres ved opstart, og Hibernate
+validerer kun (`ddl-auto: validate`). En ændring af skemaet er en ny fil, fx `V2__add_push_channel.sql` – en
+migration der er kørt, ændres aldrig. `flyway_schema_history` viser hvilke versioner databasen har.
+
+En lokal `notifications_db` der blev oprettet af Hibernate før Flyway, regnes som V1 (`baseline-on-migrate`).
+Giver den fejl ved opstart, så nulstil den én gang: `docker compose down -v` og start igen.
