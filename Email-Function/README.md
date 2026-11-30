@@ -28,9 +28,12 @@ Job (`notification-service.email-jobs`), `content` er base64:
   "attachments": [ { "filename": "billet-T-1.png", "contentType": "image/png", "content": "iVBORw0KGgo…" } ],
   "correlationId": "d3c0…" }
 ```
-Resultat (`notification-service.email-results`):
+Resultat (`notification-service.email-results`), når mailen er sendt:
 ```json
 { "jobId": "<notifications.id>", "status": "SENT", "providerMessageId": "<…@mailpit>", "attempts": 1 }
+```
+og når alle forsøg er brugt:
+```json
 { "jobId": "<notifications.id>", "status": "FAILED", "error": "Connection refused", "attempts": 3 }
 ```
 
