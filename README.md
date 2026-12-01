@@ -150,6 +150,7 @@ De kræver Docker (Testcontainers starter Postgres, RabbitMQ og Mailpit).
 | Unit | `*/src/test/.../service`, `.../messaging`, `.../auth` | `mvn test` i service-mappen |
 | Integration (REST, database, RabbitMQ) | `User-Service-main`, `Notification-Service-main`, `Gateway-Service-main` | `mvn verify` i service-mappen |
 | System (services sammen) | `System-Tests` | `mvn verify` i `System-Tests` |
+| End-to-end (frontend i en browser) | `bioflix-frontend/e2e` (Playwright) | `npm run test:e2e` i `bioflix-frontend`, se [e2e/README.md](bioflix-frontend/e2e/README.md) |
 
 `System-Tests` bygger de rigtige images for user-service og notification-service ud fra deres Dockerfiles og
 kører dem sammen med hver sin Postgres, én RabbitMQ og Mailpit. Testen opretter, ændrer og sletter brugere i

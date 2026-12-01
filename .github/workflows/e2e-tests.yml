@@ -1,0 +1,51 @@
+name: E2E tests
+
+# Runs the Playwright tests in bioflix-frontend/e2e in a real browser: logins, finding movies, reserving seats,
+# paying, tickets. The tests start their own copy of the whole system (docker compose project "bioflix-e2e")
+# and the frontend themselves, and remove it again afterwards.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: bioflix-frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: bioflix-frontend/package-lock.json
+
+      - name: Install the frontend and Playwright
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run the E2E tests
+        run: npm run test:e2e
+        env:
+          # Keep the stack after the tests, so its logs can be shown if something failed
+          E2E_KEEP_STACK: "1"
+
+      - name: Service logs on failure
+        if: failure()
+        working-directory: .
+        run: docker compose -p bioflix-e2e logs --tail=200
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-report
+          path: |
+            bioflix-frontend/e2e/playwright-report/
+            bioflix-frontend/e2e/test-results/
+          retention-days: 7

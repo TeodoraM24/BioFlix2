@@ -79,6 +79,20 @@ checks the token itself.
 | `/admin/users` | role change, delete |
 | `/admin/scan` | `POST /api/v1/tickets/scan` (door scanner) |
 
+## E2E tests
+
+Playwright tests in `e2e/` drive this frontend in a real browser against the whole backend: logins, finding movies,
+reserving seats, paying (dev mode) and finding the tickets. The tests start their own copy of the backend
+(`docker compose -p bioflix-e2e`, gateway on 18090) and their own frontend on 5174, and remove it again afterwards,
+so your normal stack and dev server are never touched. Only Docker is needed:
+
+```bash
+npx playwright install chromium   # once
+npm run test:e2e
+```
+
+Details, test data and the CI pipeline: [e2e/README.md](e2e/README.md).
+
 ## Notes
 
 - All money from the backend is in **øre**; times are UTC and shown in Europe/Copenhagen.
@@ -95,4 +109,5 @@ src/
   hooks/      useAsync, usePolling, useNow
   components/ Layout, SeatMapView, QrImage, TicketCard, BookingSummary, …
   pages/      customer pages + admin/
+e2e/          Playwright end-to-end tests (config: playwright.config.ts)
 ```
