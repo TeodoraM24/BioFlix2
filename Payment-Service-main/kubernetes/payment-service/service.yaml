@@ -6,15 +6,15 @@ metadata:
     app: bioflix
     service: payment-service
 spec:
-  # NodePort so the Stripe CLI on your own machine can deliver webhooks:
-  #   stripe listen --forward-to localhost:30084/api/payments/webhook/stripe
-  # Inside the cluster the gateway still uses http://payment-service:8084.
-  # When the gateway forwards /api/payments/webhook/** this can become ClusterIP.
-  type: NodePort
+  # Internal only: the API gateway reaches it as http://payment-service:8084 inside the cluster.
+  # Every service trusts the X-User-Id / X-User-Role headers the gateway sets, so nothing but the gateway may be
+  # reachable from outside. For the Stripe CLI on your own machine use a temporary port-forward instead:
+  #   kubectl port-forward svc/payment-service 8084:8084
+  #   stripe listen --forward-to localhost:8084/api/payments/webhook/stripe
+  type: ClusterIP
   selector:
     service: payment-service
   ports:
     - name: http
       port: 8084
       targetPort: 8084
-      nodePort: 30084

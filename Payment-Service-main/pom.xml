@@ -40,6 +40,13 @@
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
 
+        <!-- Prometheus metrics on /actuator/prometheus (scraped via the prometheus.io annotations in Kubernetes) -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
         <!-- RabbitMQ: consumes booking.* events, publishes payment.* events -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

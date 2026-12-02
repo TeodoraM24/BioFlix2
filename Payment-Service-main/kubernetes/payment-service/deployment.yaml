@@ -6,7 +6,9 @@ metadata:
     app: bioflix
     service: payment-service
 spec:
-  replicas: 1
+  # Stateless, so several copies can run (hpa.yaml scales between 2 and 5).
+  # Outbox relay: FOR UPDATE SKIP LOCKED. Stripe webhooks are de-duplicated in stripe_webhook_events.
+  replicas: 2
   selector:
     matchLabels:
       service: payment-service
@@ -15,25 +17,42 @@ spec:
       labels:
         app: bioflix
         service: payment-service
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /actuator/prometheus
+        prometheus.io/port: "8084"
     spec:
+      # Without this Kubernetes injects RABBITMQ_PORT=tcp://<ip>:5672 (from the Service "rabbitmq"),
+      # which overrides our own RABBITMQ_PORT setting and the service can't connect. Services are found by DNS.
+      enableServiceLinks: false
       containers:
         - name: payment-service
-          # Docker Hub image pushed by .github/workflows/ci.yml (your Docker Hub account – must match DOCKERHUB_USERNAME in CI)
+          # Image pushed by the CI pipeline (.github/workflows/payment-service.yml in the repo root) to Docker Hub –
+          # the account must be the one in the repo secret DOCKERHUB_USERNAME
           image: umairtafail/payment-service:latest
           imagePullPolicy: Always
           ports:
             - name: http
               containerPort: 8084
           env:
+            # JSON logs (one object per line) for log tools, as in the other services
+            - name: LOGGING_STRUCTURED_FORMAT_CONSOLE
+              value: ecs
             - name: DB_HOST
               value: payment-postgres
             - name: DB_NAME
               value: payments_db
             - name: DB_USER
-              value: postgres
+              valueFrom:
+                secretKeyRef:
+                  name: payment-service-secret
+                  key: DB_USER
             - name: DB_PASSWORD
-              value: postgres
-            # The shared broker from the Infrastructure repo (Service name "rabbitmq")
+              valueFrom:
+                secretKeyRef:
+                  name: payment-service-secret
+                  key: DB_PASSWORD
+            # The shared broker (Service name "rabbitmq")
             - name: RABBITMQ_HOST
               value: rabbitmq
             # Stripe test keys come from a Secret that is created by hand and never committed:
@@ -54,7 +73,7 @@ spec:
                   key: STRIPE_WEBHOOK_SECRET
           readinessProbe:
             httpGet:
-              path: /actuator/health
+              path: /actuator/health/readiness
               port: 8084
             initialDelaySeconds: 20
             periodSeconds: 10

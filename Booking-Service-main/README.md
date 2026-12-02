@@ -118,12 +118,22 @@ Postgres og RabbitMQ i Testcontainers (kræver Docker Desktop).
 `<DOCKERHUB_USERNAME>/booking-service:latest` til Docker Hub på `main`.
 
 ## Kubernetes (Docker Desktop)
-`kubernetes/booking-service` (Deployment + ClusterIP Service på 8083) og `kubernetes/booking-postgres`
-(Postgres 17 med en PersistentVolumeClaim på 1 Gi).
+| Fil | Indhold |
+|---|---|
+| `kubernetes/booking-service/deployment.yaml` | 2 pods, probes (`/actuator/health/readiness` og `/liveness`), Prometheus-annotationer, JSON-logs |
+| `kubernetes/booking-service/service.yaml` | **ClusterIP** på 8083 – kun gatewayen må kunne nå servicen |
+| `kubernetes/booking-service/hpa.yaml` | Autoscaling 2–5 pods ved CPU over 70 % (kræver metrics-server) |
+| `kubernetes/booking-service/secret.yaml` | DB-brugernavn og -kode (`booking-service-secret`) |
+| `kubernetes/booking-postgres/` | Postgres 17 med en PersistentVolumeClaim på 1 Gi |
 
-Forventer, at `rabbitmq` og `catalog-service` allerede kører i klusteret.
+Flere pods er sikre: outbox-relayet bruger `FOR UPDATE SKIP LOCKED`, consumerne er idempotente (`processed_events`),
+og kører udløbsjobbet i flere pods på samme tid, tjekker `expire()` status i transaktionen, og `@Version` stopper
+to pods i at ændre samme booking. Cachen er pr. pod (30 s), så det gør ikke noget, at to pods har hver sin.
+
+Imaget er `<DOCKERHUB_USERNAME>/booking-service:latest` fra CI – ret `image:` i deployment.yaml, hvis kontoen ikke
+er `umairtafail`. Forventer, at `rabbitmq` og `catalog-service` allerede kører i klusteret.
 ```
 kubectl apply -R -f kubernetes
-kubectl get pods
+kubectl get pods,hpa
 kubectl logs deploy/booking-service
 ```

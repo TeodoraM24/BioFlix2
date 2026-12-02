@@ -29,7 +29,7 @@ spring:
         default-requeue-rejected: false
         retry:
           enabled: true
-          max-attempts: 5
+          max-retries: 4            # 1 attempt + 4 retries (Spring Boot 4 name for the old max-attempts: 5)
           initial-interval: 2s
           multiplier: 2
           max-interval: 20s
@@ -58,4 +58,11 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true   # /actuator/health/liveness and /readiness for Kubernetes
+  metrics:
+    tags:
+      application: ${spring.application.name}

@@ -78,17 +78,27 @@ Publicerer via outbox (correlationId = bookingId):
 på `main`. Kræver repo-secrets `DOCKERHUB_USERNAME` og `DOCKERHUB_TOKEN`. Stripe-nøglerne skal **ikke** i CI.
 
 ## Kubernetes (Docker Desktop)
-`kubernetes/payment-service` (Deployment + Service) og `kubernetes/payment-postgres` (Postgres 17 med en
-PersistentVolumeClaim på 1 Gi). Imaget hentes fra Docker Hub (`umairtafail/payment-service:latest`).
-Forventer, at `rabbitmq` (Infrastructure-repoet) allerede kører i klusteret.
+| Fil | Indhold |
+|---|---|
+| `kubernetes/payment-service/deployment.yaml` | 2 pods, probes (`/actuator/health/readiness` og `/liveness`), Prometheus-annotationer, JSON-logs |
+| `kubernetes/payment-service/service.yaml` | **ClusterIP** på 8084 – kun gatewayen må kunne nå servicen |
+| `kubernetes/payment-service/hpa.yaml` | Autoscaling 2–5 pods ved CPU over 70 % (kræver metrics-server) |
+| `kubernetes/payment-service/secret.yaml` | DB-brugernavn og -kode (`payment-service-secret`) |
+| `kubernetes/payment-postgres/` | Postgres 17 med en PersistentVolumeClaim på 1 Gi |
 
-Stripe-nøglerne lægges i en Secret, der oprettes i hånden (aldrig i Git):
+Flere pods er sikre: outbox-relayet bruger `FOR UPDATE SKIP LOCKED`, consumerne er idempotente (`processed_events`),
+og Stripe-webhooks dedupliceres i `stripe_webhook_events`. Imaget er `<DOCKERHUB_USERNAME>/payment-service:latest`
+fra CI – ret `image:` i deployment.yaml, hvis kontoen ikke er `umairtafail`.
+
+Stripe-nøglerne lægges i en Secret, der oprettes i hånden (aldrig i Git). Uden den starter podden ikke:
 ```
 kubectl create secret generic stripe-keys \
   --from-literal=STRIPE_SECRET_KEY=sk_test_... \
   --from-literal=STRIPE_WEBHOOK_SECRET=whsec_...
 kubectl apply -R -f kubernetes
-stripe listen --forward-to localhost:30084/api/payments/webhook/stripe
 ```
-Servicen er en **NodePort på 30084**, så Stripe CLI på din egen maskine kan levere webhooks. Når gateway'en
-videresender `/api/payments/webhook/**`, kan den laves om til ClusterIP.
+Stripe CLI på din egen maskine (servicen er ClusterIP, så brug en midlertidig port-forward):
+```
+kubectl port-forward svc/payment-service 8084:8084
+stripe listen --forward-to localhost:8084/api/payments/webhook/stripe
+```

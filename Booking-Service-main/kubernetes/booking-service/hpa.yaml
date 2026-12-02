@@ -1,0 +1,27 @@
+# More pods when CPU goes above 70 % of the request (needs metrics-server in the cluster, see the root README).
+# booking-service is stateless: the outbox relay uses FOR UPDATE SKIP LOCKED and the RabbitMQ consumers are idempotent
+# (processed_events), so several pods never publish or handle the same event twice.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: booking-service
+  labels:
+    app: bioflix
+    service: booking-service
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: booking-service
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300

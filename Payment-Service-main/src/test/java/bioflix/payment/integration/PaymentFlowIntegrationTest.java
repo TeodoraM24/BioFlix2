@@ -63,7 +63,7 @@ import static org.mockito.Mockito.when;
 @TestPropertySource(properties = {
         "stripe.enabled=false",
         "spring.rabbitmq.listener.simple.retry.initial-interval=100ms",
-        "spring.rabbitmq.listener.simple.retry.max-attempts=2",
+        "spring.rabbitmq.listener.simple.retry.max-retries=1",
         "app.outbox.poll-interval=200ms"
 })
 class PaymentFlowIntegrationTest {
