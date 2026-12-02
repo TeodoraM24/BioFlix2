@@ -35,7 +35,7 @@ jobs:
       - run: mvn -B verify
 
   # 2. Build the image and push it to Docker Hub (only on main).
-  #    Repo secrets: DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (an access token from hub.docker.com).
+  #    Repo secrets: DOCKERHUB_USERNAME_UMAIR and DOCKERHUB_TOKEN_UMAIR (own Docker Hub account, like Gateway/Catalog).
   build-push-image:
     needs: test
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -45,12 +45,12 @@ jobs:
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          username: ${{ secrets.DOCKERHUB_USERNAME_UMAIR }}
+          password: ${{ secrets.DOCKERHUB_TOKEN_UMAIR }}
       - uses: docker/build-push-action@v6
         with:
           context: ./Payment-Service-main
           push: true
           tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:latest
-            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+            ${{ secrets.DOCKERHUB_USERNAME_UMAIR }}/${{ env.IMAGE_NAME }}:latest
+            ${{ secrets.DOCKERHUB_USERNAME_UMAIR }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
