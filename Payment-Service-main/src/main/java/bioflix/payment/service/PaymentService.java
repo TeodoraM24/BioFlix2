@@ -17,6 +17,7 @@ import bioflix.payment.stripe.StripeGateway;
 import com.stripe.exception.StripeException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,6 +47,12 @@ import java.util.UUID;
 public class PaymentService {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
+
+    /**
+     * MDC key for the logs: the bookingId – the same value as correlationId in the event envelope, so one purchase
+     * can be followed through the logs of booking-, payment-, ticket- and notification-service.
+     */
+    public static final String CORRELATION_ID = "correlationId";
     private static final DateTimeFormatter RECEIPT_DATE = DateTimeFormatter.ofPattern("yyyyMMdd").withZone(ZoneOffset.UTC);
 
     private final PaymentRepository paymentRepository;
@@ -120,6 +127,7 @@ public class PaymentService {
      */
     @Transactional
     public PaymentResponse getOrCreateCheckout(UUID bookingId, UUID userId, boolean admin) {
+        MDC.put(CORRELATION_ID, bookingId.toString());   // removed again by CorrelationIdFilter after the request
         Payment payment = findVisible(bookingId, userId, admin);
         Instant now = clock.instant();
 
@@ -193,6 +201,7 @@ public class PaymentService {
 
     @Transactional
     public PaymentResponse simulate(UUID bookingId, boolean success) {
+        MDC.put(CORRELATION_ID, bookingId.toString());
         Payment payment = paymentRepository.findByBookingId(bookingId)
                 .orElseThrow(() -> new NotFoundException("No payment for booking " + bookingId));
         if (success) {

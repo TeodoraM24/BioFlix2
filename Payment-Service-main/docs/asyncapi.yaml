@@ -1,0 +1,316 @@
+asyncapi: 3.0.0
+info:
+  title: Payment Service – events
+  version: 1.0.0
+  description: |
+    Message-based API of payment-service (BioFlix). All services share one RabbitMQ topic exchange,
+    `cinema.events`; the routing key is the event type (e.g. `payment.completed`).
+
+    **Role in the purchase saga** (choreography, no central orchestrator):
+
+    1. **booking.created** → a PENDING payment is created (no call to Stripe yet).
+    2. The client calls `GET /api/v1/payments/booking/{bookingId}` and is sent to Stripe Checkout.
+    3. Stripe webhook `checkout.session.completed` → COMPLETED → **payment.completed** → booking confirms.
+       An expired or failed checkout → FAILED → **payment.failed** → booking cancels and releases the seats.
+    4. Compensation: **booking.cancelled** with `wasPaid = true` → full refund in Stripe → **payment.refunded**.
+       Not paid yet → the payment is CANCELLED and the Stripe Checkout page is closed.
+    5. Money that arrives after the booking was cancelled/expired is refunded at once (PAID_AFTER_CANCEL);
+       only **payment.refunded** is sent, never payment.completed.
+
+    **Reliability**
+    - Outgoing events use a transactional outbox (`outbox_events`): written in the same database transaction as
+      the payment change and published by a relay that waits for broker confirms (`FOR UPDATE SKIP LOCKED`, so
+      several replicas can run it). Delivery is at-least-once – consumers must be idempotent (use `eventId`).
+    - Incoming booking events are idempotent: `eventId` is stored in `processed_events` in the same transaction as
+      the payment change. Stripe webhooks are deduplicated by Stripe's event id (`stripe_webhook_events`), and
+      refunds use a Stripe idempotency key, so a payment is never refunded twice.
+    - A message that still fails after 1 attempt + 4 retries goes to `payment-service.dead-letter`
+      (dead-letter exchange `payment-service.dlx`, direct). Invalid messages (bad JSON, missing ids or amount)
+      go there at once.
+
+    Amounts are integer øre (13500 = 135,00 kr), currency DKK, times are ISO-8601 UTC.
+
+defaultContentType: application/json
+
+servers:
+  rabbitmq:
+    host: rabbitmq:5672
+    protocol: amqp
+    protocolVersion: 0.9.1
+    description: Shared broker (docker-compose service / Kubernetes Service `rabbitmq`). Locally localhost:5672.
+
+channels:
+  paymentCompleted:
+    address: payment.completed
+    title: payment.completed
+    messages:
+      paymentCompleted:
+        $ref: '#/components/messages/PaymentCompleted'
+    bindings:
+      $ref: '#/components/channelBindings/cinemaEvents'
+
+  paymentFailed:
+    address: payment.failed
+    title: payment.failed
+    messages:
+      paymentFailed:
+        $ref: '#/components/messages/PaymentFailed'
+    bindings:
+      $ref: '#/components/channelBindings/cinemaEvents'
+
+  paymentRefunded:
+    address: payment.refunded
+    title: payment.refunded
+    messages:
+      paymentRefunded:
+        $ref: '#/components/messages/PaymentRefunded'
+    bindings:
+      $ref: '#/components/channelBindings/cinemaEvents'
+
+  bookingEvents:
+    address: payment-service.booking-events
+    title: payment-service.booking-events (queue)
+    description: |
+      payment-service's own durable queue, bound to `cinema.events` with the routing keys
+      `booking.created` and `booking.cancelled`. Dead-letter exchange: `payment-service.dlx`.
+    messages:
+      bookingCreated:
+        $ref: '#/components/messages/BookingCreated'
+      bookingCancelled:
+        $ref: '#/components/messages/BookingCancelled'
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: payment-service.booking-events
+          durable: true
+          exclusive: false
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+
+operations:
+  publishPaymentCompleted:
+    action: send
+    channel:
+      $ref: '#/channels/paymentCompleted'
+    summary: The customer has paid in Stripe Checkout.
+    description: Consumers – booking-service (confirms the booking), notification-service (receipt mail).
+
+  publishPaymentFailed:
+    action: send
+    channel:
+      $ref: '#/channels/paymentFailed'
+    summary: The checkout expired or the payment failed in Stripe.
+    description: Consumers – booking-service (cancels the booking, releases the seats), notification-service.
+
+  publishPaymentRefunded:
+    action: send
+    channel:
+      $ref: '#/channels/paymentRefunded'
+    summary: The money has been returned (compensating action).
+    description: Consumer – notification-service (refund mail).
+
+  receiveBookingEvents:
+    action: receive
+    channel:
+      $ref: '#/channels/bookingEvents'
+    summary: booking.created makes a pending payment; booking.cancelled refunds or cancels it.
+    description: Producer – booking-service.
+
+components:
+  channelBindings:
+    cinemaEvents:
+      amqp:
+        is: routingKey
+        exchange:
+          name: cinema.events
+          type: topic
+          durable: true
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+
+  messages:
+    PaymentCompleted:
+      name: payment.completed
+      title: payment.completed
+      correlationId:
+        $ref: '#/components/correlationIds/bookingId'
+      payload:
+        $ref: '#/components/schemas/PaymentCompletedEnvelope'
+      examples:
+        - name: paid
+          payload:
+            eventId: 2c4b6d8e-1f3a-4b5c-8d7e-9f0a1b2c3d4e
+            type: payment.completed
+            version: 1
+            occurredAt: '2026-12-01T18:34:12Z'
+            producer: payment-service
+            correlationId: 9f6c2a1e-7b3d-4c58-a1e2-3d4c5b6a7f80
+            data:
+              paymentId: 7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+              bookingId: 9f6c2a1e-7b3d-4c58-a1e2-3d4c5b6a7f80
+              userId: 11111111-1111-4111-8111-111111111111
+              amount: 27000
+              currency: DKK
+              receiptNumber: BF-20261201-7A1B2C3D
+              receiptUrl: https://pay.stripe.com/receipts/payment/abc123
+
+    PaymentFailed:
+      name: payment.failed
+      title: payment.failed
+      correlationId:
+        $ref: '#/components/correlationIds/bookingId'
+      payload:
+        $ref: '#/components/schemas/PaymentFailedEnvelope'
+
+    PaymentRefunded:
+      name: payment.refunded
+      title: payment.refunded
+      correlationId:
+        $ref: '#/components/correlationIds/bookingId'
+      payload:
+        $ref: '#/components/schemas/PaymentRefundedEnvelope'
+
+    BookingCreated:
+      name: booking.created
+      title: booking.created
+      correlationId:
+        $ref: '#/components/correlationIds/bookingId'
+      payload:
+        $ref: '#/components/schemas/BookingCreatedEnvelope'
+
+    BookingCancelled:
+      name: booking.cancelled
+      title: booking.cancelled
+      correlationId:
+        $ref: '#/components/correlationIds/bookingId'
+      payload:
+        $ref: '#/components/schemas/BookingCancelledEnvelope'
+
+  correlationIds:
+    bookingId:
+      description: The bookingId. It is the same in every event of one purchase and in the logs of every service.
+      location: $message.payload#/correlationId
+
+  schemas:
+    Envelope:
+      type: object
+      description: The envelope every message on cinema.events uses. Unknown fields must be ignored.
+      required: [eventId, type, version, occurredAt, producer, correlationId, data]
+      properties:
+        eventId:
+          type: string
+          format: uuid
+          description: Unique per event – consumers store it to skip duplicates.
+        type:
+          type: string
+          description: Event type, equal to the routing key.
+        version:
+          type: integer
+          const: 1
+        occurredAt:
+          type: string
+          format: date-time
+        producer:
+          type: string
+          examples: [payment-service, booking-service]
+        correlationId:
+          type: string
+          format: uuid
+          description: = bookingId
+        data:
+          type: object
+
+    PaymentCompletedEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            type: { const: payment.completed }
+            data:
+              type: object
+              required: [paymentId, bookingId, userId, amount, currency, receiptNumber]
+              properties:
+                paymentId: { type: string, format: uuid }
+                bookingId: { type: string, format: uuid }
+                userId: { type: string, format: uuid }
+                amount: { type: integer, description: øre }
+                currency: { type: string, examples: [DKK] }
+                receiptNumber: { type: string, description: 'BF-yyyyMMdd-<first 8 of paymentId>' }
+                receiptUrl:
+                  type: [string, 'null']
+                  format: uri
+                  description: Stripe's receipt page (null in dev mode or if Stripe could not be asked)
+
+    PaymentFailedEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            type: { const: payment.failed }
+            data:
+              type: object
+              required: [paymentId, bookingId, userId, reason]
+              properties:
+                paymentId: { type: string, format: uuid }
+                bookingId: { type: string, format: uuid }
+                userId: { type: string, format: uuid }
+                reason: { type: string, examples: [Checkout expired, Payment failed] }
+
+    PaymentRefundedEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            type: { const: payment.refunded }
+            data:
+              type: object
+              required: [paymentId, refundId, bookingId, userId, amount, currency]
+              properties:
+                paymentId: { type: string, format: uuid }
+                refundId: { type: string, format: uuid }
+                bookingId: { type: string, format: uuid }
+                userId: { type: string, format: uuid }
+                amount: { type: integer, description: øre – always the full amount }
+                currency: { type: string }
+
+    BookingCreatedEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            type: { const: booking.created }
+            data:
+              type: object
+              description: Fields payment-service uses; others (showtimeId, seats) are ignored.
+              required: [bookingId, userId, amount, currency]
+              properties:
+                bookingId: { type: string, format: uuid }
+                userId: { type: string, format: uuid }
+                amount: { type: integer, minimum: 0, description: Total in øre }
+                currency: { type: string, examples: [DKK] }
+                expiresAt:
+                  type: string
+                  format: date-time
+                  description: No new Checkout link is created after this time
+
+    BookingCancelledEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            type: { const: booking.cancelled }
+            data:
+              type: object
+              required: [bookingId, reason]
+              properties:
+                bookingId: { type: string, format: uuid }
+                userId: { type: string, format: uuid }
+                reason:
+                  type: string
+                  enum: [USER, PAYMENT_FAILED, EXPIRED, SHOWTIME_CANCELLED]
+                wasPaid:
+                  type: boolean
+                  description: true = refund. Missing counts as false.

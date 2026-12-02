@@ -3,23 +3,27 @@ package bioflix.payment.stripe;
 import bioflix.payment.entity.Payment;
 import bioflix.payment.service.PaymentService;
 import bioflix.payment.stripe.StripeGateway.WebhookEvent;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.MDC;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -57,6 +61,26 @@ class StripeWebhookServiceTest {
         assertThat(saved.getValue().getEventId()).isEqualTo("evt_1");
         assertThat(saved.getValue().getEventType()).isEqualTo("checkout.session.completed");
         assertThat(saved.getValue().getReceivedAt()).isEqualTo(NOW);
+    }
+
+    @AfterEach
+    void clearMdc() {
+        MDC.clear();
+    }
+
+    @Test
+    void bookingIdIsTheCorrelationIdWhileHandlingTheWebhook() {
+        stripeSends(checkout("evt_1", "checkout.session.completed", "cs_current", "paid", "pi_1"));
+        AtomicReference<String> duringHandling = new AtomicReference<>();
+        doAnswer(inv -> {
+            duringHandling.set(MDC.get(PaymentService.CORRELATION_ID));
+            return null;
+        }).when(paymentService).handlePaid(payment.getId(), "pi_1");
+
+        service.handle("payload", "sig");
+
+        assertThat(duringHandling.get()).isEqualTo(payment.getBookingId().toString());
+        assertThat(MDC.get(PaymentService.CORRELATION_ID)).isNull();
     }
 
     @Test

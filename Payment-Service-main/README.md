@@ -3,12 +3,16 @@
 Betalinger via Stripe Checkout (hosted), refunderinger og kvitteringer. Port **8084**, PostgreSQL `payments_db`.
 Taler med resten via RabbitMQ (`cinema.events`).
 
+- **REST API v1:** `/api/v1/payments` – Swagger UI på `/swagger-ui.html`, OpenAPI-spec på `/v3/api-docs`.
+- **Events:** [`docs/asyncapi.yaml`](docs/asyncapi.yaml) (AsyncAPI 3.0) – hvad vi publicerer og lytter på.
+- **Logs:** hver linje har `[payment-service,<bookingId>]` – samme correlationId som i booking-service og i eventene.
+
 ## Kør lokalt med rigtig Stripe (testnøgler – standard)
 1. Opret en gratis Stripe-konto, slå **Test mode** til og kopiér `sk_test_...` (Developers → API keys).
 2. Installér Stripe CLI og videresend webhooks:
    ```
    stripe login
-   stripe listen --forward-to localhost:8084/api/payments/webhook/stripe
+   stripe listen --forward-to localhost:8084/api/v1/payments/webhook/stripe
    ```
    Kopiér den `whsec_...`, den skriver ud.
 3. Sæt i Run Configuration (aldrig i Git):
@@ -22,7 +26,7 @@ Servicen starter ikke, hvis Stripe er slået til, og nøglerne mangler (tydelig 
 
 ### Uden Stripe-konto (dev-mode)
 `STRIPE_ENABLED=false`: ingen kald til Stripe. Simulér resultatet i stedet:
-`POST /api/payments/dev/{bookingId}/succeed` eller `/fail`.
+`POST /api/v1/payments/dev/{bookingId}/succeed` eller `/fail`.
 
 | Variabel | Standard | |
 |---|---|---|
@@ -34,7 +38,7 @@ Servicen starter ikke, hvis Stripe er slået til, og nøglerne mangler (tydelig 
 
 ## Flow
 1. `booking.created` → betaling `PENDING` (ingen Stripe-kald endnu).
-2. Klienten kalder `GET /api/payments/booking/{bookingId}` → Stripe Checkout-link oprettes (gyldigt 30 min)
+2. Klienten kalder `GET /api/v1/payments/booking/{bookingId}` → Stripe Checkout-link oprettes (gyldigt 30 min)
    og vises i `checkoutUrl`. 404 lige efter bookingen = eventet er ikke nået frem endnu, prøv igen.
 3. Webhook `checkout.session.completed` → `COMPLETED` + `payment.completed` (Booking bekræfter).
    `checkout.session.expired` (det aktuelle link) / `async_payment_failed` → `FAILED` + `payment.failed`.
@@ -46,16 +50,22 @@ Servicen starter ikke, hvis Stripe er slået til, og nøglerne mangler (tydelig 
 Stripe-webhooks gemmes i `stripe_webhook_events`, så Stripes genforsøg ignoreres. Refunderinger sendes med en
 idempotency key, så samme betaling aldrig refunderes to gange.
 
-## Endpoints
-`X-User-Id` (UUID) og `X-User-Role` sættes af gateway'en.
+## Endpoints (API v1)
+`X-User-Id` (UUID) og `X-User-Role` sættes af gateway'en. Fuld beskrivelse i Swagger UI: `http://localhost:8084/swagger-ui.html`.
 
 | Metode | Sti | Beskrivelse |
 |---|---|---|
-| GET | `/api/payments/booking/{bookingId}` | Betalingen + `checkoutUrl` (ejeren eller ADMIN) |
-| GET | `/api/payments/me` | Mine betalinger |
-| GET | `/api/payments?status=&limit=` | Alle betalinger – kræver `X-User-Role: ADMIN` |
-| POST | `/api/payments/webhook/stripe` | Stripe webhooks (signaturen tjekkes) |
-| POST | `/api/payments/dev/{bookingId}/succeed\|fail` | Kun i dev-mode |
+| GET | `/api/v1/payments/booking/{bookingId}` | Betalingen + `checkoutUrl` (ejeren eller ADMIN) |
+| GET | `/api/v1/payments/me` | Mine betalinger |
+| GET | `/api/v1/payments?status=&limit=` | Alle betalinger – kræver `X-User-Role: ADMIN` |
+| POST | `/api/v1/payments/webhook/stripe` | Stripe webhooks (signaturen tjekkes) |
+| POST | `/api/v1/payments/dev/{bookingId}/succeed\|fail` | Kun i dev-mode |
+
+**Versionering:** en ændring, der ikke er bagudkompatibel, får en ny sti (`/api/v2/...`), mens v1 kører videre et stykke
+tid. De gamle stier uden version (`/api/payments/...`) virker stadig med præcis samme svar, indtil gateway'en og
+frontenden er flyttet til v1 – de står ikke i OpenAPI-spec'en, så nye klienter bruger v1.
+
+**Correlation id:** send evt. `X-Correlation-Id`; når bookingen er kendt, bruges bookingId (som i eventene).
 
 ## Events (`cinema.events`, envelope `{eventId, type, version, occurredAt, producer, correlationId, data}`)
 Lytter på kø `payment-service.booking-events` (`booking.created`, `booking.cancelled`) – idempotent via
@@ -70,12 +80,22 @@ Publicerer via outbox (correlationId = bookingId):
 | `payment.refunded` | paymentId, refundId, bookingId, userId, amount, currency |
 
 ## Tests
-`mvn verify` – unit-tests, `@WebMvcTest` og en integrationstest med Postgres og RabbitMQ i Testcontainers
-(kræver Docker Desktop). Stripe er mocket i testene, så der skal ingen nøgler til.
+`mvn verify` (kræver Docker Desktop til integrationstesten). Stripe kaldes aldrig, så der skal ingen nøgler til.
+
+| Slags | Klasser |
+|---|---|
+| Unit (Mockito) | `PaymentServiceTest`, `StripeWebhookServiceTest`, `BookingEventListenerTest`, `OutboxRelayTest`, `OutboxServiceTest` |
+| Entity/regler | `PaymentTest`, `StripePropertiesTest` |
+| Stripe uden netværk | `StripeGatewayTest` – dev-mode, opstartstjek og webhooks, vi selv signerer præcis som Stripe (HMAC-SHA256) |
+| Web | `PaymentControllerTest` (`@WebMvcTest`, v1 + gamle stier), `CorrelationIdFilterTest` |
+| Integration | `PaymentFlowIntegrationTest` – Postgres + RabbitMQ i Testcontainers |
+
+JaCoCo laver coverage-rapporten i `mvn verify`; SonarCloud (projekt `teodoram24_payment-service`) bruger den.
 
 ## CI
-`.github/workflows/ci.yml` kører testene og pusher `<DOCKERHUB_USERNAME>/payment-service:latest` til Docker Hub
-på `main`. Kræver repo-secrets `DOCKERHUB_USERNAME` og `DOCKERHUB_TOKEN`. Stripe-nøglerne skal **ikke** i CI.
+`.github/workflows/payment-service.yml` (i roden af monorepoet): `test` → `static-analysis` (SonarCloud, quality
+gate skal bestå) → `build-push-image` (kun på `main`), som pusher `umairtafail/payment-service:latest` og `:<sha>`.
+Secrets: `SONAR_TOKEN`, `DOCKERHUB_USERNAME_UMAIR`, `DOCKERHUB_TOKEN_UMAIR`. Stripe-nøglerne skal **ikke** i CI.
 
 ## Kubernetes (Docker Desktop)
 | Fil | Indhold |
@@ -87,8 +107,7 @@ på `main`. Kræver repo-secrets `DOCKERHUB_USERNAME` og `DOCKERHUB_TOKEN`. Stri
 | `kubernetes/payment-postgres/` | Postgres 17 med en PersistentVolumeClaim på 1 Gi |
 
 Flere pods er sikre: outbox-relayet bruger `FOR UPDATE SKIP LOCKED`, consumerne er idempotente (`processed_events`),
-og Stripe-webhooks dedupliceres i `stripe_webhook_events`. Imaget er `<DOCKERHUB_USERNAME>/payment-service:latest`
-fra CI – ret `image:` i deployment.yaml, hvis kontoen ikke er `umairtafail`.
+og Stripe-webhooks dedupliceres i `stripe_webhook_events`. Imaget er `umairtafail/payment-service:latest` fra CI.
 
 Stripe-nøglerne lægges i en Secret, der oprettes i hånden (aldrig i Git). Uden den starter podden ikke:
 ```
@@ -100,5 +119,5 @@ kubectl apply -R -f kubernetes
 Stripe CLI på din egen maskine (servicen er ClusterIP, så brug en midlertidig port-forward):
 ```
 kubectl port-forward svc/payment-service 8084:8084
-stripe listen --forward-to localhost:8084/api/payments/webhook/stripe
+stripe listen --forward-to localhost:8084/api/v1/payments/webhook/stripe
 ```

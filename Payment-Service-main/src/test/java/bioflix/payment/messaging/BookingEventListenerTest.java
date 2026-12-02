@@ -3,11 +3,13 @@ package bioflix.payment.messaging;
 import bioflix.payment.inbox.ProcessedEvent;
 import bioflix.payment.inbox.ProcessedEventRepository;
 import bioflix.payment.service.PaymentService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.MDC;
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageBuilder;
@@ -18,10 +20,12 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -62,6 +66,26 @@ class BookingEventListenerTest {
         assertThat(saved.getValue().getEventId()).isEqualTo(eventId);
         assertThat(saved.getValue().getEventType()).isEqualTo(EventTypes.BOOKING_CREATED);
         assertThat(saved.getValue().getProcessedAt()).isEqualTo(NOW);
+    }
+
+    @AfterEach
+    void clearMdc() {
+        MDC.clear();
+    }
+
+    @Test
+    void correlationIdIsInTheLogsWhileHandlingAndRemovedAfterwards() {
+        AtomicReference<String> duringHandling = new AtomicReference<>();
+        doAnswer(inv -> {
+            duringHandling.set(MDC.get(PaymentService.CORRELATION_ID));
+            return null;
+        }).when(paymentService).handleBookingCancelled(bookingId, false, "USER");
+
+        listener().onMessage(message(envelope(EventTypes.BOOKING_CANCELLED,
+                "{\"bookingId\":\"" + bookingId + "\",\"reason\":\"USER\"}")));
+
+        assertThat(duringHandling.get()).isEqualTo(bookingId.toString());   // envelope correlationId = bookingId
+        assertThat(MDC.get(PaymentService.CORRELATION_ID)).isNull();
     }
 
     @Test

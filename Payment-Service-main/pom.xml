@@ -20,6 +20,7 @@
     <properties>
         <java.version>21</java.version>
         <stripe-java.version>33.4.1</stripe-java.version>
+        <springdoc.version>3.2.0</springdoc.version>
     </properties>
 
     <dependencies>
@@ -38,6 +39,13 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
+        <!-- Swagger UI on /swagger-ui.html and the OpenAPI spec on /v3/api-docs (springdoc 3.x = Spring Boot 4) -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+            <version>${springdoc.version}</version>
         </dependency>
 
         <!-- Prometheus metrics on /actuator/prometheus (scraped via the prometheus.io annotations in Kubernetes) -->

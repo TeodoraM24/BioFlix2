@@ -4,6 +4,7 @@ import bioflix.payment.entity.Payment;
 import bioflix.payment.service.PaymentService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -55,7 +56,16 @@ public class StripeWebhookService {
             return;
         }
         Payment payment = found.get();
+        // correlationId = bookingId, like in the events – removed in finally (the request thread is reused)
+        MDC.put(PaymentService.CORRELATION_ID, payment.getBookingId().toString());
+        try {
+            dispatch(event, payment);
+        } finally {
+            MDC.remove(PaymentService.CORRELATION_ID);
+        }
+    }
 
+    private void dispatch(StripeGateway.WebhookEvent event, Payment payment) {
         switch (event.type()) {
             case "checkout.session.completed" -> {
                 if ("paid".equals(event.paymentStatus()) || "no_payment_required".equals(event.paymentStatus())) {

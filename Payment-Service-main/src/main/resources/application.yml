@@ -36,7 +36,7 @@ spring:
 
 stripe:
   # Real Stripe (test mode) is the default. STRIPE_ENABLED=false = dev mode without a Stripe account:
-  # no calls to Stripe, use POST /api/payments/dev/{bookingId}/succeed|fail instead.
+  # no calls to Stripe, use POST /api/v1/payments/dev/{bookingId}/succeed|fail instead.
   enabled: ${STRIPE_ENABLED:true}
   secret-key: ${STRIPE_SECRET_KEY:}
   webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
@@ -53,6 +53,19 @@ app:
     poll-interval: 1s
     batch-size: 50
     keep-published-for: 7d
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html     # Swagger UI; the OpenAPI spec itself is on /v3/api-docs
+  # Only the versioned API is documented. The old /api/payments paths still work until the gateway and the
+  # frontend use /api/v1/payments, but new clients should not start using them.
+  paths-to-match: /api/v1/**
+
+logging:
+  pattern:
+    # correlationId = bookingId, so one purchase can be followed through the logs of every service.
+    # For JSON logs (e.g. for Loki/ELK) set LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs – MDC values are included.
+    level: "%5p [${spring.application.name:},%X{correlationId:-}]"
 
 management:
   endpoints:

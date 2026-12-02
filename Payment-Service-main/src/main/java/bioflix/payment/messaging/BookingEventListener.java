@@ -8,6 +8,7 @@ import bioflix.payment.service.PaymentService;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
@@ -54,7 +55,16 @@ public class BookingEventListener {
     @Transactional
     public void onMessage(Message message) {
         IncomingEvent event = parse(message);
+        // correlationId = bookingId: every log line written while handling this event carries it
+        MDC.put(PaymentService.CORRELATION_ID, event.correlationId() == null ? "" : event.correlationId());
+        try {
+            handle(event);
+        } finally {
+            MDC.remove(PaymentService.CORRELATION_ID);
+        }
+    }
 
+    private void handle(IncomingEvent event) {
         if (processedEvents.existsById(event.eventId())) {
             log.info("Event {} ({}) already processed – skipped", event.eventId(), event.type());
             return;

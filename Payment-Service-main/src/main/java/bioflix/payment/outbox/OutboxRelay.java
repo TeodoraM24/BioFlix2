@@ -1,7 +1,9 @@
 package bioflix.payment.outbox;
 
+import bioflix.payment.service.PaymentService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageBuilder;
 import org.springframework.amqp.core.MessageDeliveryMode;
@@ -50,15 +52,18 @@ public class OutboxRelay {
     public void publishPending() {
         List<OutboxEvent> batch = repository.lockNextUnpublished(batchSize);
         for (OutboxEvent event : batch) {
+            MDC.put(PaymentService.CORRELATION_ID, event.getAggregateId().toString());   // aggregateId = bookingId
             try {
                 send(event);
                 event.markPublished();
-                log.info("Published {} (eventId {}, payment {})", event.getEventType(), event.getId(), event.getAggregateId());
+                log.info("Published {} (eventId {}, booking {})", event.getEventType(), event.getId(), event.getAggregateId());
             } catch (RuntimeException ex) {
                 event.markAttemptFailed(ex.getMessage());
                 log.warn("Could not publish {} (eventId {}, attempt {}) – will retry: {}",
                         event.getEventType(), event.getId(), event.getAttempts(), ex.getMessage());
                 break;   // keep the order; try again on the next poll
+            } finally {
+                MDC.remove(PaymentService.CORRELATION_ID);
             }
         }
     }
