@@ -44,7 +44,8 @@ class CatalogClientTest {
         server = InProcessServerBuilder.forName(name)
                 .addService(new FakeCatalog()).build().start();
         channel = InProcessChannelBuilder.forName(name).build();
-        client = new CatalogClient(CatalogServiceGrpc.newBlockingStub(channel), Duration.ofMillis(300));
+        // 1.5 s deadline: generous enough for the first (cold, JaCoCo-instrumented) call in CI
+        client = new CatalogClient(CatalogServiceGrpc.newBlockingStub(channel), Duration.ofMillis(1_500));
     }
 
     @AfterEach
@@ -120,7 +121,7 @@ class CatalogClientTest {
                 case UNAVAILABLE -> observer.onError(Status.UNAVAILABLE.asRuntimeException());
                 case SLOW -> {
                     try {
-                        Thread.sleep(1_000);
+                        Thread.sleep(3_000); // well past the 1.5 s deadline
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                     }
