@@ -34,10 +34,41 @@ jobs:
           cache-dependency-path: Booking-Service-main/pom.xml
       - run: mvn -B verify
 
-  # 2. Build the image and push it to Docker Hub (only on main).
+  # 2. Static analysis with SonarCloud (fails the pipeline if the quality gate fails)
+  #    SonarCloud project key: teodoram24_booking-service. Repo secret: SONAR_TOKEN
+  static-analysis:
+    needs: test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Booking-Service-main
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # SonarCloud needs the full history
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: Booking-Service-main/pom.xml
+      - name: SonarCloud scan
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: >
+          mvn -B verify
+          org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
+          -Dsonar.projectKey=teodoram24_booking-service
+          -Dsonar.projectName=booking-service
+          -Dsonar.organization=teodoram24
+          -Dsonar.host.url=https://sonarcloud.io
+          -Dsonar.qualitygate.wait=true
+          -Dsonar.coverage.exclusions='**/generated-sources/**,**/BookingServiceApplication.java,**/config/**'
+
+  # 3. Build the image and push it to Docker Hub (only on main, only if tests + static analysis pass).
   #    Repo secrets: DOCKERHUB_USERNAME_UMAIR and DOCKERHUB_TOKEN_UMAIR (own Docker Hub account, like Gateway/Catalog).
   build-push-image:
-    needs: test
+    needs: [test, static-analysis]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
