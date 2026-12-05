@@ -205,6 +205,7 @@ In a system with many admins we would make the check and the save one step per h
   - the credentials in a Kubernetes `Secret` (or a cloud secret manager such as Azure Key Vault / AWS Secrets Manager), injected as `SPRING_MONGODB_URI` – never in the image or in Git;
   - TLS for the connection, or a managed database (e.g. MongoDB Atlas) with authentication, encryption, backups and network access rules built in;
   - a network plugin that actually enforces the NetworkPolicies.
+- **The MongoDB pod** has CPU and memory requests and limits, but is **not hardened** with a `securityContext` like the catalog pod. The official `mongo` image starts as root and then switches to its own `mongodb` user, and the existing data volume belongs to root – forcing a non-root user and a read-only file system could stop the database from starting and would need a fresh volume. In production we would use a managed database (e.g. MongoDB Atlas), or run MongoDB as a hardened `StatefulSet` (fixed non-root user with `fsGroup` on the volume, read-only root file system with writable data and temp volumes, no capabilities).
 
 ## Events
 
@@ -240,6 +241,7 @@ Movie and hall lookups used by showtimes are cached in memory (Spring Cache with
 
 - Movies are removed from the cache when they are updated or deleted. Halls cannot be changed after creation.
 - Showtimes are **not** cached, so a cancelled showtime is visible to booking-service immediately.
+- **Creating** a showtime deliberately reads the movie from the database, not from the cache: its end time is calculated from the movie's duration, and another pod may have changed the duration (or deleted the movie) within the last 60 seconds.
 - Each pod has its own cache. With several pods (see the HPA below), another pod can show an old movie for up to 60 seconds after an update. That is accepted on purpose (eventual consistency): movie details rarely change, and a shared cache such as Redis would add another component and a network hop to every lookup. The TTL is kept short to limit the window.
 
 ## Migrations
@@ -252,7 +254,7 @@ Database changes are managed by **Mongock** (package `bioflix.catalog.migration`
 | 002 | `V002_SeedDemoData` | demo data (3 movies, 2 halls, showtimes for the next 3 days). Only inserted if the catalog is empty **and** `app.seed-data` is `true` (default; env `APP_SEED_DATA`). Set it to `false` for a catalog without demo data. Mongock records the migration as done even when it is skipped, so switching it on later needs an empty database. |
 | 003 | `V003_UniqueHallNamePerCinema` | unique index `cinema_hall_name` on `halls (cinema.name, name)`: a hall name is unique within a cinema. Skipped with a warning if the database already has duplicates. |
 
-A new change is added as a new class with the next order (`V003_...`) annotated with `@ChangeUnit`. Migrations that have already run are never edited.
+A new change is added as a new class with the next order (`V004_...`) annotated with `@ChangeUnit`. Migrations that have already run are never edited.
 
 ## Tests
 
@@ -267,11 +269,11 @@ mvn test
 | `MovieServiceTest`, `HallServiceTest`, `ShowtimeServiceTest` | unit tests of the services with mocked repositories: error cases (404, 409, 422), the overlap check, price check, cancel, and the tombstones (a cancelled showtime is still readable; a deleted movie is hidden but still found for its showtimes) |
 | `CatalogMapperTest` | unit test of the mapping between requests, entities and responses |
 | `RequestContextFilterTest` | unit test of the correlation id and user id handling in the log context |
-| `CachingTest` | checks that movie and hall lookups are cached and that update and delete evict a movie |
+| `CachingTest` | checks with a real Spring cache that movie and hall lookups are cached, that update and delete evict a movie, and that a new showtime uses the movie's current duration from the database, not an old cached one |
 | `AdminAccessTest` | security test (`@WebMvcTest`): 401/403 on admin endpoints, public read endpoints |
 | `ErrorFormatTest` | every error – 404 from the code, broken JSON, `?status=FOO`, validation, wrong method – is an `application/problem+json` problem detail |
 | `ApiVersionTest` | `/api/v1/...` works, paths without the prefix return 404 |
-| `CatalogMongoTest` | integration test against a real MongoDB (Testcontainers – **Docker must be running**). Also verifies that the migrations create the unique slug index, the boundary values of the overlap rule (13 cases incl. back-to-back showtimes) against the real query, that cancelled showtimes do not block a hall, that a deleted movie stays in the database but is left out of the lists, and that only an upcoming scheduled showtime blocks a delete. |
+| `CatalogMongoTest` | integration test against a real MongoDB (Testcontainers – **Docker must be running**). Also verifies that the migrations create the unique slug index, the boundary values of the overlap rule (13 cases incl. back-to-back showtimes) against the real query, that cancelled showtimes do not block a hall, that a deleted movie stays in the database but is left out of the lists, that only an upcoming scheduled showtime blocks a delete, that a hall name is unique per cinema (migration V003), that `app.seed-data=false` inserts no demo data, and that the liveness probe does not include MongoDB while the readiness probe does. |
 | Postman/Newman | API test of all REST endpoints against a running service |
 | `BookingCatalogCooperationTest` (in `System-Tests/`) | system-level cooperation test: the real booking-service and catalog-service images together, booking gets seat map, seat types and prices from catalog over gRPC; covers 404, a cancelled showtime and a deleted movie (tombstone) |
 
@@ -290,9 +292,9 @@ GitHub Actions: `.github/workflows/catalog-service.yml` (runs on changes in `Cat
 
 Manifests are in `kubernetes/`:
 
-- `catalog-service/` – Deployment (2 pods, image from Docker Hub, health probes, `SPRING_MONGODB_URI`, `LOGGING_STRUCTURED_FORMAT_CONSOLE`, Prometheus annotations), ClusterIP Service (8082 and 9090) and HorizontalPodAutoscaler (2–5 pods at 70 % CPU, needs metrics-server – see the root README)
+- `catalog-service/` – Deployment (2 pods, image from Docker Hub, liveness/readiness probes, `SPRING_MONGODB_URI`, JSON logs, Prometheus annotations, hardened `securityContext` with a read-only file system, CPU and memory limits, `JAVA_TOOL_OPTIONS`, and Swagger/OpenAPI/gRPC reflection switched off), ClusterIP Service (8082 and 9090) and HorizontalPodAutoscaler (2–5 pods at 70 % CPU, needs metrics-server – see the root README)
 - `catalog-service/networkpolicy.yaml` – only the gateway (8082), booking-service (9090 gRPC) and Prometheus from the `monitoring` namespace (8082) may reach catalog
-- `mongo/` – MongoDB 7.0 with a PersistentVolumeClaim, the Service `catalog-mongo` and a NetworkPolicy so that only catalog-service can reach it
+- `mongo/` – MongoDB 7.0 with a PersistentVolumeClaim, CPU and memory requests and limits, the Service `catalog-mongo` and a NetworkPolicy so that only catalog-service can reach it
 
 **NetworkPolicies:** catalog trusts the `X-User-*` headers from the gateway, so it must not be reachable by other pods – otherwise any pod could call it as admin. Docker Desktop's default network does **not enforce** NetworkPolicies; the files document the intended access and take effect in a cluster with a policy-aware network plugin (Calico, Cilium or a cloud provider's). Check them with `kubectl get networkpolicy`.
 

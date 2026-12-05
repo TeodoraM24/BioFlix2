@@ -30,6 +30,13 @@ spec:
             requests:
               cpu: 100m
               memory: 256Mi
+            # Upper limits, so the database cannot take the node's memory or CPU from the other services.
+            # MongoDB sizes its WiredTiger cache from the container limit (here about 256 MB), so 1Gi is enough.
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          # Not hardened with a securityContext like catalog-service: the official mongo image starts as root and
+          # then switches to its own user, and the existing volume belongs to root – see "Security" in the README.
       volumes:
         - name: data
           persistentVolumeClaim:

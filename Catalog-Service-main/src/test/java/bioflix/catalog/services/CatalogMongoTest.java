@@ -40,6 +40,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "app.seed-data=false",   // start with an empty database (checked in seedIsSkippedWhenSwitchedOff)
+        // a free port for the gRPC server, so the test also runs while catalog (or a port-forward) uses 9090
+        "spring.grpc.server.port=0",
         // only in this test: list the checks in the probe groups, so the test can see what they contain
         "management.endpoint.health.group.liveness.show-components=always",
         "management.endpoint.health.group.readiness.show-components=always"})

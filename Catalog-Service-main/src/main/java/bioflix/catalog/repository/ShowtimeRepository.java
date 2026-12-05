@@ -12,7 +12,10 @@ public interface ShowtimeRepository extends MongoRepository<Showtime, String> {
 
     List<Showtime> findByMovieIdAndStatusAndStartsAtAfterOrderByStartsAtAsc(
             String movieId, ShowtimeStatus status, Instant after);
-    /** Used before deleting a movie: true if it still has a scheduled showtime in the future. */
+    /**
+     * True if the movie still has a scheduled showtime in the future. Used before deleting a movie and before
+     * changing its duration (both are refused while it has one).
+     */
     boolean existsByMovieIdAndStatusAndStartsAtAfter(String movieId, ShowtimeStatus status, Instant after);
     /** Finds scheduled showtimes in a hall that overlap the given time window. */
     @Query("{ 'hallId': ?0, 'status': 'SCHEDULED', 'startsAt': { $lt: ?2 }, 'endsAt': { $gt: ?1 } }")
