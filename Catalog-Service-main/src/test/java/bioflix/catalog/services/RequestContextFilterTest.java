@@ -20,46 +20,49 @@ class RequestContextFilterTest {
 
     private final RequestContextFilter filter = new RequestContextFilter();
 
-    private record Seen(String requestId, String userId) {}
+    private record Seen(String correlationId, String userId) {}
 
     private Seen run(MockHttpServletRequest request, MockHttpServletResponse response) throws Exception {
         AtomicReference<Seen> seen = new AtomicReference<>();
         filter.doFilter(request, response,
-                (req, res) -> seen.set(new Seen(MDC.get("requestId"), MDC.get("userId"))));
+                (req, res) -> seen.set(new Seen(MDC.get("correlationId"), MDC.get("userId"))));
         return seen.get();
     }
 
     @Test
-    @DisplayName("A request without X-Request-Id gets a generated id, also returned in the response header")
-    void generatesRequestId() throws Exception {
+    @DisplayName("A request without X-Correlation-Id gets a generated id, also returned in the response header")
+    void generatesCorrelationId() throws Exception {
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         Seen seen = run(new MockHttpServletRequest("GET", "/api/v1/movies"), response);
 
-        assertNotNull(seen.requestId());
-        assertEquals(seen.requestId(), response.getHeader("X-Request-Id"));
+        assertNotNull(seen.correlationId());
+        assertEquals(seen.correlationId(), response.getHeader("X-Correlation-Id"));
     }
 
     @Test
-    @DisplayName("A safe X-Request-Id from the gateway is kept")
-    void keepsSafeRequestId() throws Exception {
+    @DisplayName("A safe X-Correlation-Id from the caller is kept and returned")
+    void keepsSafeCorrelationId() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/movies");
-        request.addHeader("X-Request-Id", "gw-1234.abc");
+        request.addHeader("X-Correlation-Id", "gw-1234.abc");
+        MockHttpServletResponse response = new MockHttpServletResponse();
 
-        Seen seen = run(request, new MockHttpServletResponse());
+        Seen seen = run(request, response);
 
-        assertEquals("gw-1234.abc", seen.requestId());
+        assertEquals("gw-1234.abc", seen.correlationId());
+        assertEquals("gw-1234.abc", response.getHeader("X-Correlation-Id"));
     }
 
     @Test
-    @DisplayName("An X-Request-Id with spaces or odd characters is replaced, so it cannot be used to forge log lines")
-    void replacesUnsafeRequestId() throws Exception {
+    @DisplayName("An X-Correlation-Id with spaces or odd characters is replaced, so it cannot be used to forge log lines")
+    void replacesUnsafeCorrelationId() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/movies");
-        request.addHeader("X-Request-Id", "bad id INFO fake line");
+        request.addHeader("X-Correlation-Id", "bad id INFO fake line");
 
         Seen seen = run(request, new MockHttpServletResponse());
 
-        assertNotEquals("bad id INFO fake line", seen.requestId());
+        assertNotNull(seen.correlationId());
+        assertNotEquals("bad id INFO fake line", seen.correlationId());
     }
 
     @Test
@@ -82,7 +85,7 @@ class RequestContextFilterTest {
 
         run(request, new MockHttpServletResponse());
 
-        assertNull(MDC.get("requestId"));
+        assertNull(MDC.get("correlationId"));
         assertNull(MDC.get("userId"));
     }
 
@@ -93,7 +96,7 @@ class RequestContextFilterTest {
 
         Seen seen = run(new MockHttpServletRequest("GET", "/actuator/health"), response);
 
-        assertNull(seen.requestId());
-        assertNull(response.getHeader("X-Request-Id"));
+        assertNull(seen.correlationId());
+        assertNull(response.getHeader("X-Correlation-Id"));
     }
 }

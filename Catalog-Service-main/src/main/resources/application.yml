@@ -12,6 +12,15 @@ spring:
     mongodb:
       auto-index-creation: true
 
+  # In-memory cache (Caffeine) for movie and hall lookups, see MovieService / HallService.
+  # Every pod has its own cache, and an update only evicts the movie in the pod that handled it. With several pods
+  # (HPA) another pod can therefore return the old movie until the entry expires - so the TTL is kept short.
+  cache:
+    type: caffeine
+    cache-names: movies,halls
+    caffeine:
+      spec: maximumSize=500,expireAfterWrite=${CATALOG_CACHE_TTL:60s}
+
   grpc:
     server:
       port: 9090      # Booking connects here
@@ -23,7 +32,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus   # /actuator/prometheus is scraped by Prometheus
 
 springdoc:
   swagger-ui:
@@ -37,11 +46,6 @@ mongock:
 
 logging:
   pattern:
-    level: "%5p [%X{requestId:-}]"
-
-
-cache:
-  type: caffeine
-  cache-names: movies,halls
-  caffeine:
-    spec: maximumSize=500,expireAfterWrite=5m
+    # Same format as the other services, so one correlationId can be followed through all logs (Loki/Grafana).
+    # For JSON logs set LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs - MDC values (correlationId, userId) are included.
+    level: "%5p [${spring.application.name:},%X{correlationId:-}]"

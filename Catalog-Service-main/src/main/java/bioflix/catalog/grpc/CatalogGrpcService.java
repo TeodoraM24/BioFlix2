@@ -4,6 +4,7 @@ import bioflix.catalog.dto.HallResponse;
 import bioflix.catalog.dto.ShowtimeDetails;
 import bioflix.catalog.dto.ShowtimeResponse;
 import bioflix.catalog.exception.NotFoundException;
+import bioflix.catalog.logging.RequestContextFilter;
 import bioflix.catalog.service.ShowtimeService;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
@@ -37,7 +38,7 @@ public class CatalogGrpcService extends CatalogServiceGrpc.CatalogServiceImplBas
         }
 
         try (MDC.MDCCloseable ignored =
-                     MDC.putCloseable("requestId", "grpc-" + UUID.randomUUID().toString().substring(0, 8))) {
+                     MDC.putCloseable(RequestContextFilter.CORRELATION_ID_KEY, "grpc-" + UUID.randomUUID().toString().substring(0, 8))) {
             try {
                 ShowtimeDetails details = showtimeService.getDetails(request.getShowtimeId());
                 observer.onNext(toProto(details));

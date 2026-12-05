@@ -6,7 +6,8 @@ metadata:
     app: bioflix
     service: catalog-service
 spec:
-  replicas: 1
+  # Two pods so one can fail without downtime; hpa.yaml scales between 2 and 5.
+  replicas: 2
   selector:
     matchLabels:
       service: catalog-service
@@ -15,6 +16,10 @@ spec:
       labels:
         app: bioflix
         service: catalog-service
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /actuator/prometheus
+        prometheus.io/port: "8082"
     spec:
       containers:
         - name: catalog-service

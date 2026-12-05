@@ -1,62 +1,120 @@
 # BioFlix
 
-Biograf-system bygget som mikroservices. Hver service ligger i sin egen mappe med egen README, Dockerfile og
-pipeline i `.github/workflows/`.
+A cinema system built as microservices. Each service lives in its own folder with its own README, Dockerfile and
+pipeline in `.github/workflows/`.
 
-| Service | Port (internt) | Database |
+| Service | Port (internal) | Database |
 |---|---|---|
-| gateway-service | 8080 (den eneste offentlige) | – |
+| gateway-service | 8080 (the only public one) | – |
 | user-service | 8081 | PostgreSQL `users_db` |
 | catalog-service | 8082 (+ gRPC 9090) | MongoDB `catalog_db` |
 | booking-service | 8083 | PostgreSQL `bookings_db` |
 | payment-service | 8084 | PostgreSQL `payments_db` |
 | ticket-service | 8085 | MongoDB `tickets_db` |
 | notification-service | 8086 | PostgreSQL `notifications_db` |
-| email-function (serverless) | – (KEDA ScaledJob, kører kun når der er e-mails) | – |
+| email-function (serverless) | – (KEDA ScaledJob, only runs when there are e-mails) | – |
 
-Alle services deler én RabbitMQ (topic exchange `cinema.events`).
+All services share one RabbitMQ (topic exchange `cinema.events`).
 
-## Kør hele systemet
+## Run the whole system
 
-Kræver kun Docker.
+Only Docker is needed.
 
 ```bash
+java StartBioFlix.java          # builds and starts everything, waits until the gateway answers
+# or
 docker compose up --build -d
 ```
 
-| Hvad | URL |
+`StartBioFlix.java` also has `status`, `logs <service>`, `stop` and `reset` (see the comment at the top of the file).
+
+| What | URL |
 |---|---|
-| API (gennem gatewayen) | http://localhost:8080 |
+| API (through the gateway) | http://localhost:8090 |
 | RabbitMQ UI | http://localhost:15672 (guest / guest) |
-| Mailpit (alle e-mails) | http://localhost:8025 |
+| Mailpit (all e-mails) | http://localhost:8025 |
+| Grafana (metrics + logs, no login) | http://localhost:3001 |
+| Prometheus | http://localhost:9091 |
+| Frontend | `cd bioflix-frontend && npm run dev` → http://localhost:5173 |
 
-Kun gatewayen, RabbitMQ UI og Mailpit har en port på din maskine. Servicene og databaserne kan kun nås inde i
-Docker-netværket. Derfor kan en klient ikke selv sætte `X-User-Id` / `X-User-Role`: alle kald går gennem
-gatewayen, der fjerner dem og sætter de rigtige ud fra user-service.
+Only the gateway and the tools above have a port on your machine. The services and databases can only be reached
+inside the Docker network. That is why a client cannot set `X-User-Id` / `X-User-Role` itself: every call goes
+through the gateway, which removes them and sets the correct ones based on user-service.
 
-Er en port optaget, vælg en anden:
+If a port is taken, pick another one (or put the variables in a `.env` file in the repo root):
 
 ```bash
-GATEWAY_PORT=8090 RABBITMQ_UI_PORT=15673 MAILPIT_UI_PORT=8026 docker compose up --build -d
+GATEWAY_PORT=8095 RABBITMQ_UI_PORT=15673 MAILPIT_UI_PORT=8026 GRAFANA_PORT=3002 PROMETHEUS_PORT=9092 \
+docker compose up --build -d
 ```
 
-Stop: `docker compose down` (data beholdes). Start forfra med tomme databaser: `docker compose down -v`.
-Logs for én service: `docker compose logs -f notification-service`.
+Stop: `docker compose down` (data is kept). Start over with empty databases: `docker compose down -v`.
+Logs for one service: `docker compose logs -f notification-service`.
 
-Har du allerede kørt en services egen `docker-compose.yml` med RabbitMQ, så stop den først
-(`docker compose down` i den mappe). Ellers kører der to RabbitMQ’er, og events når ikke frem til alle.
+If you have already run a service's own `docker-compose.yml` with RabbitMQ, stop it first (`docker compose down`
+in that folder). Otherwise two RabbitMQs run, and events do not reach every service.
 
-## Dev-mode
+## Monitoring and logging (development)
 
-Som standard kører systemet uden eksterne konti:
+`docker compose up` also starts a monitoring stack. Its configuration is in `monitoring/`.
 
-- **Login:** user-service udsteder test-tokens på `POST /api/v1/dev/token` (profilen `dev`).
-  Brugere med e-mail `admin@bioflix.local` bliver `ADMIN`.
-- **Betaling:** payment-service kalder ikke Stripe (`STRIPE_ENABLED=false`). Brug
-  `POST /api/payments/dev/{bookingId}/succeed` eller `/fail` i stedet.
-- **E-mail:** alt lander i Mailpit.
+| Tool | What it does |
+|---|---|
+| **Prometheus** | Scrapes `/actuator/prometheus` (Micrometer) of all 7 services every 15 seconds |
+| **Grafana Alloy** | Reads the logs of every container in the compose project through the Docker socket and sends them to Loki |
+| **Loki** | Stores the logs |
+| **Grafana** | Shows metrics and logs. Prometheus and Loki are added as data sources automatically |
 
-Rigtig Auth0 og Stripe (test mode):
+Metrics and logs both carry the label `service` (e.g. `catalog-service`), so they can be matched.
+
+**Check that every service is scraped:** open http://localhost:9091 → *Status → Target health*. All 7 services
+should be `UP`. `connection refused` right after startup only means the service has not finished starting yet.
+
+**Search the logs in Grafana:**
+
+1. Open http://localhost:3001 → **Explore** (left menu).
+2. Choose **Loki** as the data source at the top left.
+3. Switch the query editor from *Builder* to **Code** and type a query.
+4. Run it with the blue refresh button at the top right (or Shift+Enter). **Live** follows new lines in real time.
+   If nothing shows up, widen the time range with the clock icon.
+
+| Query | Shows |
+|---|---|
+| `{service="catalog-service"}` | all log lines of one service |
+| `{service=~".+"} \|= "ERROR"` | errors from every service |
+| `{service=~".+"} \|= "<correlationId>"` | one request / booking followed across all services |
+
+**Follow one request:** booking-, payment-, ticket- and catalog-service put a `correlationId` in every log line
+(for bookings it is the bookingId). A caller can set it with the `X-Correlation-Id` header:
+
+```bash
+curl -H "X-Correlation-Id: test-123" http://localhost:8090/api/v1/movies
+```
+
+Then search for `{service=~".+"} |= "test-123"` in Grafana.
+
+**Metrics:** in Explore choose **Prometheus**, for example:
+
+| Query | Shows |
+|---|---|
+| `up` | 1 = the service is scraped, 0 = it is down |
+| `rate(http_server_requests_seconds_count[1m])` | HTTP requests per second per service |
+| `jvm_memory_used_bytes{area="heap"}` | heap memory per service |
+| `bioflix_outbox_pending` | events in user-service's outbox not yet confirmed by RabbitMQ |
+
+This stack is for development only. Kubernetes needs its own monitoring (see below).
+
+## Dev mode
+
+By default the system runs without external accounts:
+
+- **Login:** user-service issues test tokens on `POST /api/v1/dev/token` (profile `dev`).
+  Users with the e-mail `admin@bioflix.local` become `ADMIN`.
+- **Payment:** payment-service does not call Stripe (`STRIPE_ENABLED=false`). Use
+  `POST /api/payments/dev/{bookingId}/succeed` or `/fail` instead.
+- **E-mail:** everything ends up in Mailpit.
+
+Real Auth0 and Stripe (test mode):
 
 ```bash
 USER_PROFILE= AUTH0_DOMAIN=<tenant>.eu.auth0.com AUTH0_AUDIENCE=https://api.cinema.local \
@@ -66,10 +124,10 @@ docker compose up --build -d
 
 ## Kubernetes
 
-Hver service har sine egne manifester i `<Service>-main/kubernetes/` (samme opbygning som catalog-service):
-en mappe til servicen (Deployment, Service, evt. Secret og HorizontalPodAutoscaler) og en til dens egen database.
+Each service has its own manifests in `<Service>-main/kubernetes/` (same layout as catalog-service): one folder for
+the service (Deployment, Service, possibly a Secret and a HorizontalPodAutoscaler) and one for its own database.
 
-| Service | Mapper |
+| Service | Folders |
 |---|---|
 | catalog-service | `catalog-service/`, `mongo/` |
 | booking-service | `booking-service/`, `booking-postgres/` |
@@ -77,25 +135,25 @@ en mappe til servicen (Deployment, Service, evt. Secret og HorizontalPodAutoscal
 | ticket-service | `ticket-service/`, `ticket-mongo/` |
 | user-service | `user-service/`, `user-postgres/` |
 | notification-service | `notification-service/`, `notification-postgres/` |
-| gateway-service | `gateway-service/` (NodePort 30080 – den eneste service der kan nås udefra) |
+| gateway-service | `gateway-service/` (NodePort 30080 – the only service reachable from outside) |
 | email-function | `Email-Function/kubernetes/scaledjob.yaml` (KEDA ScaledJob) |
 
-Som catalog-service pusher hver services pipeline sit image til ejerens egen Docker Hub-konto (secrets
-`DOCKERHUB_USERNAME_<NAVN>` / `DOCKERHUB_TOKEN_<NAVN>`), og deploymentet henter `<konto>/<service>:latest` derfra.
-Hver services README beskriver `kubectl apply -R -f kubernetes` og `kubectl rollout restart`.
+Like catalog-service, each service's pipeline pushes its image to the owner's own Docker Hub account (secrets
+`DOCKERHUB_USERNAME_<NAME>` / `DOCKERHUB_TOKEN_<NAME>`), and the Deployment pulls `<account>/<service>:latest` from
+there. Each service's README describes `kubectl apply -R -f kubernetes` and `kubectl rollout restart`.
 
-**Endnu ikke besluttet i gruppen:** hvor den fælles infrastruktur (RabbitMQ, Mailpit, monitorering) ligger, og et
-deploy-script der starter hele systemet lokalt.
+**Not yet decided in the group:** where the shared infrastructure (RabbitMQ, Mailpit) lives, and a deploy script
+that starts the whole system locally. The monitoring stack is in `monitoring/kubernetes/` (see below).
 
-Alle services undtagen gatewayen er `ClusterIP`, så de kan kun nås inde i klyngen. Kun gatewayen sætter
-`X-User-Id` / `X-User-Role`.
+All services except the gateway are `ClusterIP`, so they can only be reached inside the cluster. Only the gateway
+sets `X-User-Id` / `X-User-Role`.
 
-> **Vigtigt for alle Deployments der bruger RabbitMQ:** sæt `enableServiceLinks: false` i pod-spec’en.
-> Ellers indsætter Kubernetes `RABBITMQ_PORT=tcp://<ip>:5672` (fordi Servicen hedder `rabbitmq`), og Spring
-> fejler ved opstart med `NumberFormatException: For input string: "tcp://..."`.
+> **Important for every Deployment that uses RabbitMQ:** set `enableServiceLinks: false` in the pod spec.
+> Otherwise Kubernetes injects `RABBITMQ_PORT=tcp://<ip>:5672` (because the Service is called `rabbitmq`), and Spring
+> fails at startup with `NumberFormatException: For input string: "tcp://..."`.
 
-**Skalering:** user-, notification- og gateway-service kører med 2 pods og skaleres op til 5 af en
-HorizontalPodAutoscaler ved 70 % CPU. HPA’en kræver metrics-server, som Docker Desktop ikke har fra start:
+**Scaling:** user-, catalog-, notification- and gateway-service run with 2 pods and are scaled up to 5 by a
+HorizontalPodAutoscaler at 70 % CPU. The HPA needs metrics-server, which Docker Desktop does not have out of the box:
 
 ```bash
 kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.7.2/components.yaml
@@ -104,59 +162,89 @@ kubectl patch deployment metrics-server -n kube-system --type=json \
 kubectl get hpa
 ```
 
-**Monitorering:** hver service eksponerer `/actuator/prometheus` (kun inde i klyngen – gatewayen har ingen rute
-dertil) og har annotationen `prometheus.io/scrape: "true"`, så en Prometheus finder dem automatisk. Ud over de
-almindelige HTTP- og JVM-metrikker er der forretningsmetrikker:
+### Monitoring and logging in Kubernetes
 
-| Metrik | Service | Betydning |
+The same tools as in docker compose, as plain manifests in their own namespace `monitoring`:
+
+```bash
+kubectl apply -f monitoring/kubernetes/
+kubectl get pods -n monitoring        # prometheus, loki, alloy and grafana should be Running
+```
+
+| What | URL (Docker Desktop) |
+|---|---|
+| Grafana (no login) | http://localhost:30300 |
+| Prometheus | http://localhost:30091 (*Status → Target health*) |
+
+- **Metrics:** Prometheus uses Kubernetes service discovery. Every service exposes `/actuator/prometheus` (only
+  inside the cluster – the gateway has no route to it) and its pods have the annotations `prometheus.io/scrape`,
+  `prometheus.io/path` and `prometheus.io/port`. Prometheus keeps only those pods, so new pods – for example from an
+  HPA scaling up – are scraped automatically. Each target gets the labels `service`, `namespace` and `pod`.
+- **Logs:** Alloy reads the logs of every pod through the Kubernetes API and sends them to Loki, with the labels
+  `service`, `namespace`, `pod` and `container`. Pods in `kube-system`, `keda` and `monitoring` are skipped.
+  The services log JSON in Kubernetes (`LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`), so in Grafana the fields can be
+  parsed with `| json`, e.g. `{service="catalog-service"} | json`. Follow one booking across services with
+  `{namespace="default"} |= "<correlationId>"`.
+- **Trade-offs of the local setup:** Prometheus and Loki keep their data in an `emptyDir` (lost when the pod is
+  replaced), Grafana has no login, and Alloy runs as one replica reading through the API. A production cluster would
+  use PersistentVolumes or object storage for Loki, a DaemonSet for Alloy, and SSO for Grafana – or a managed
+  service such as Grafana Cloud.
+
+Remove it again with `kubectl delete -f monitoring/kubernetes/`.
+
+Besides the usual HTTP and JVM metrics there are business metrics:
+
+| Metric | Service | Meaning |
 |---|---|---|
-| `bioflix_outbox_pending` | user | Events i outboxen der endnu ikke er bekræftet af RabbitMQ (stiger hvis RabbitMQ er nede) |
-| `bioflix_outbox_published_total{type}` / `bioflix_outbox_publish_failures_total{type}` | user | Sendte / fejlede forsøg pr. eventtype |
-| `bioflix_notifications_total{template,channel,outcome}` | notification | Sendte, fejlede, dublerede og videregivne (`dispatched`) e-mails/SMS pr. skabelon |
+| `bioflix_outbox_pending` | user | Events in the outbox not yet confirmed by RabbitMQ (rises if RabbitMQ is down) |
+| `bioflix_outbox_published_total{type}` / `bioflix_outbox_publish_failures_total{type}` | user | Sent / failed attempts per event type |
+| `bioflix_notifications_total{template,channel,outcome}` | notification | Sent, failed, duplicate and handed-over (`dispatched`) e-mails/SMS per template |
 
-**Serverless (KEDA):** i klyngen sender notification-service ikke selv e-mails (`MAIL_DELIVERY=queue`), men lægger
-dem som jobs i `notification-service.email-jobs`. [Email-Function](Email-Function/README.md) kører som en KEDA
-`ScaledJob`: 0 pods når køen er tom, og op til 5 jobs (ét pr. 20 ventende mails), der sender og stopper igen.
-Kræver KEDA i klyngen:
+**Serverless (KEDA):** in the cluster notification-service does not send e-mails itself (`MAIL_DELIVERY=queue`) but
+puts them as jobs in `notification-service.email-jobs`. [Email-Function](Email-Function/README.md) runs as a KEDA
+`ScaledJob`: 0 pods when the queue is empty, and up to 5 jobs (one per 20 waiting e-mails) that send and stop again.
+Requires KEDA in the cluster:
 
 ```bash
 kubectl apply --server-side -f https://github.com/kedacore/keda/releases/download/v2.21.1/keda-2.21.1.yaml
 ```
 
-## Prøv det af
+## Try it out
+
+The examples use the default gateway port 8090.
 
 ```bash
-ANNA=$(curl -s -X POST localhost:8080/api/v1/dev/token -H 'Content-Type: application/json' \
+ANNA=$(curl -s -X POST localhost:8090/api/v1/dev/token -H 'Content-Type: application/json' \
   -d '{"sub":"auth0|anna","email":"anna@example.com","name":"Anna Hansen"}' | jq -r .access_token)
 ```
 
-| Test | Kommando | Forventet |
+| Test | Command | Expected |
 |---|---|---|
-| Film uden login | `curl localhost:8080/api/v1/movies` | `200`, demo-film |
-| Bookinger uden login | `curl -i localhost:8080/api/bookings/me` | `401` fra gatewayen |
-| Bookinger med login | `curl -H "Authorization: Bearer $ANNA" localhost:8080/api/bookings/me` | `200`, `[]` |
-| Forfalsket admin | `curl -i -H "Authorization: Bearer $ANNA" -H 'X-User-Role: ADMIN' localhost:8080/api/v1/notifications` | `403` |
-| Velkomst-mail | Åbn Mailpit efter første kald med `$ANNA` | WELCOME-mail til anna@example.com |
+| Movies without login | `curl localhost:8090/api/v1/movies` | `200`, demo movies |
+| Bookings without login | `curl -i localhost:8090/api/bookings/me` | `401` from the gateway |
+| Bookings with login | `curl -H "Authorization: Bearer $ANNA" localhost:8090/api/bookings/me` | `200`, `[]` |
+| Forged admin | `curl -i -H "Authorization: Bearer $ANNA" -H 'X-User-Role: ADMIN' localhost:8090/api/v1/notifications` | `403` |
+| Welcome e-mail | Open Mailpit after the first call with `$ANNA` | WELCOME e-mail to anna@example.com |
 
-Se hver services README for flere scenarier.
+See each service's README for more scenarios.
 
-## Automatiske tests
+## Automated tests
 
-Alle tests kører i GitHub Actions ved hvert push og pull request til `main`, og en fejlet test stopper pipelinen.
-De kræver Docker (Testcontainers starter Postgres, RabbitMQ og Mailpit).
+All tests run in GitHub Actions on every push and pull request to `main`, and a failed test stops the pipeline.
+They need Docker (Testcontainers starts Postgres, RabbitMQ and Mailpit).
 
-| Niveau | Hvor | Kør lokalt |
+| Level | Where | Run locally |
 |---|---|---|
-| Unit | `*/src/test/.../service`, `.../messaging`, `.../auth` | `mvn test` i service-mappen |
-| Integration (REST, database, RabbitMQ) | `User-Service-main`, `Notification-Service-main`, `Gateway-Service-main` | `mvn verify` i service-mappen |
-| System (services sammen) | `System-Tests` | `mvn verify` i `System-Tests` |
-| End-to-end (frontend i en browser) | `bioflix-frontend/e2e` (Playwright) | `npm run test:e2e` i `bioflix-frontend`, se [e2e/README.md](bioflix-frontend/e2e/README.md) |
+| Unit | `*/src/test/.../service`, `.../messaging`, `.../auth` | `mvn test` in the service folder |
+| Integration (REST, database, RabbitMQ) | `User-Service-main`, `Notification-Service-main`, `Gateway-Service-main` | `mvn verify` in the service folder |
+| System (services together) | `System-Tests` | `mvn verify` in `System-Tests` |
+| End-to-end (frontend in a browser) | `bioflix-frontend/e2e` (Playwright) | `npm run test:e2e` in `bioflix-frontend`, see [e2e/README.md](bioflix-frontend/e2e/README.md) |
 
-`System-Tests` bygger de rigtige images for user-service og notification-service ud fra deres Dockerfiles og
-kører dem sammen med hver sin Postgres, én RabbitMQ og Mailpit. Testen opretter, ændrer og sletter brugere i
-user-service og tjekker, at notification-service reagerer korrekt på events: velkomstmail, ny e-mail bruges ved
-senere bookinger, ingen mails efter sletning, og events skrevet mens RabbitMQ er nede leveres bagefter (outbox).
-Første kørsel tager et par minutter, fordi images skal bygges.
+`System-Tests` builds the real images of user-service and notification-service from their Dockerfiles and runs them
+together with a Postgres each, one RabbitMQ and Mailpit. The test creates, changes and deletes users in
+user-service and checks that notification-service reacts correctly to the events: welcome e-mail, the new e-mail
+address is used for later bookings, no e-mails after deletion, and events written while RabbitMQ is down are
+delivered afterwards (outbox). The first run takes a few minutes because the images have to be built.
 
-Statisk analyse: SonarCloud (organisation `teodoram24`) kører i hver services pipeline med JaCoCo-coverage, og
-pipelinen fejler, hvis quality gate ikke er bestået.
+Static analysis: SonarCloud (organisation `teodoram24`) runs in each service's pipeline with JaCoCo coverage, and
+the pipeline fails if the quality gate is not passed.

@@ -2,9 +2,11 @@
 #
 #   docker compose up --build -d
 #
-#   API (gateway):  http://localhost:8080        the only service published on the host
+#   API (gateway):  http://localhost:8090        the only service published on the host
 #   RabbitMQ UI:    http://localhost:15672       guest / guest
 #   Mailpit:        http://localhost:8025        every e-mail the system sends
+#   Grafana:        http://localhost:3001        metrics (Prometheus) and logs (Loki) of all services
+#   Prometheus:     http://localhost:9091        raw metrics / scrape targets
 #
 # The services are only reachable inside the Docker network, through the gateway. That is what makes the
 # X-User-Id / X-User-Role headers trustworthy: a client can only reach a service via the gateway, which
@@ -31,8 +33,9 @@ x-postgres-healthcheck: &postgres-healthcheck
 
 x-mongo-healthcheck: &mongo-healthcheck
   interval: 5s
-  timeout: 5s
+  timeout: 15s        # mongosh is slow to start when many containers boot at the same time
   retries: 20
+  start_period: 60s   # failed checks in the first 60 s don't count
 
 services:
 
@@ -52,6 +55,60 @@ services:
     image: axllent/mailpit:latest
     ports:
       - "${MAILPIT_UI_PORT:-8025}:8025"
+
+  # ---------------------------------------------------------------- monitoring (development)
+  # Prometheus scrapes /actuator/prometheus of every service, Alloy ships every container's logs to Loki,
+  # Grafana shows both. Config files are in ./monitoring. Kubernetes needs its own monitoring stack.
+
+  prometheus:
+    image: prom/prometheus:v3.4.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      # 9091 on the host: 9090 is catalog-service's gRPC port when catalog runs outside Docker (IDE / mvn)
+      - "${PROMETHEUS_PORT:-9091}:9090"
+
+  loki:
+    image: grafana/loki:3.5.0
+    command: ["-config.file=/etc/loki/local-config.yaml"]   # single-node config shipped with the image
+    volumes:
+      - loki-data:/loki
+
+  alloy:
+    image: grafana/alloy:v1.9.0
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      # Read-only access to Docker, to find the containers and read their logs (works on Docker Desktop too)
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - loki
+
+  grafana:
+    image: grafana/grafana:12.0.0
+    environment:
+      # Development only: no login, everyone is admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      # 3001, because the frontend may use 3000
+      - "${GRAFANA_PORT:-3001}:3000"
+    depends_on:
+      - prometheus
+      - loki
 
   # ---------------------------------------------------------------- gateway
 
@@ -247,3 +304,6 @@ volumes:
   payment-db-data:
   ticket-mongo-data:
   notification-db-data:
+  prometheus-data:
+  loki-data:
+  grafana-data:
