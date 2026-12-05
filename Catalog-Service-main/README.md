@@ -20,10 +20,14 @@ Movies, halls and showtimes for BioFlix. The service is **synchronous**: REST th
 
 On startup the database migrations run automatically (see [Migrations](#migrations)). On an empty database the indexes are created and demo data is inserted (3 movies, 2 halls, 12 showtimes).
 
+**Demo data only covers 3 days:** the 12 demo showtimes are on the 3 days after the database was created, and the seed never runs again on a database that has data. After that the catalog has no upcoming showtimes. Before a demo, start again with an empty database – `docker compose down -v` (deletes **all** BioFlix databases) or only catalog's: `docker volume rm bioflix_catalog-mongo-data` while the stack is down – then start it again.
+
 | Environment variable | Meaning | Default |
 |---|---|---|
 | `SPRING_MONGODB_URI` | Full MongoDB URI (used in Kubernetes and CI) | `mongodb://${MONGO_HOST:localhost}:27018/catalog_db` |
 | `MONGO_HOST` | Only the host name in the default URI | `localhost` |
+| `APP_SEED_DATA` | Insert demo data into an empty database | `true` |
+| `CATALOG_CACHE_TTL` | How long movies and halls stay in the in-memory cache | `60s` |
 
 ## REST API (`/api/v1`)
 
@@ -178,6 +182,12 @@ Catalog's operations can be repeated safely:
 | gRPC `GetShowtime` | same answer | read-only, so booking may retry it |
 
 The `POST` endpoints are protected against duplicates by natural keys (movie slug, cinema + hall name, hall + time) instead of an `Idempotency-Key` header. booking-service, where a double click costs a customer money, uses a real `Idempotency-Key`.
+
+### Known limitation: simultaneous showtime creation
+
+Creating a showtime checks for overlaps in the hall and then saves – two separate steps. Two requests for the same hall at exactly the same moment (e.g. a double click, or two admins) could both pass the check and double-book the hall. With one admin this is very unlikely, and the result is visible and can be fixed by cancelling one of the showtimes, so we accept it.
+
+In a system with many admins we would make the check and the save one step per hall: a short **lock per hall stored in MongoDB** – one document per hall, taken and released atomically, with an expiry so a crashed pod cannot block a hall. That works across all catalog pods, unlike a Java lock (`synchronized`), which only protects one pod, or a MongoDB transaction, which needs a replica set and does not stop two different inserts from overlapping.
 
 ## Security
 

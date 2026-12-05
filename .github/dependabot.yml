@@ -1,0 +1,30 @@
+# Dependabot: checks the dependencies for newer versions and opens a pull request for each update, so the
+# normal CI pipeline tests it before anyone merges. Security alerts for known vulnerabilities (CVEs) are switched on
+# separately in the repository settings (Security -> Dependabot alerts).
+#
+# For now only catalog-service. Other services can add their own entries (same structure, their own directory).
+version: 2
+updates:
+  # Libraries in Catalog-Service-main/pom.xml (Spring Boot, gRPC, MongoDB driver, Mongock, Testcontainers, ...)
+  - package-ecosystem: maven
+    directory: /Catalog-Service-main
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "catalog"
+    groups:
+      # minor and patch updates in one PR per week instead of one PR per library
+      catalog-maven-minor-and-patch:
+        update-types: [minor, patch]
+
+  # Base images in Catalog-Service-main/Dockerfile (maven:3.9-eclipse-temurin-21, eclipse-temurin:21-jre)
+  - package-ecosystem: docker
+    directory: /Catalog-Service-main
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: "catalog"
