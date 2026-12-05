@@ -50,11 +50,11 @@ checks the token itself.
 1. `/showtimes/:id` – public seat map `GET /api/v1/bookings/showtimes/{id}/seats`.
 2. **Reserve** – `POST /api/v1/bookings` with an `Idempotency-Key` (new key per seat selection, reused on retry),
    → `PENDING_PAYMENT`, seats held 15 min (countdown shown).
-3. `/bookings/:id/pay` – polls `GET /api/payments/booking/{id}` (404 until payment-service has consumed
+3. `/bookings/:id/pay` – polls `GET /api/v1/payments/booking/{id}` (404 until payment-service has consumed
    `booking.created`).
    - **Stripe**: redirect to `checkoutUrl`; Stripe returns to `/booking/success` or `/booking/cancelled?bookingId=`.
    - **Dev** (`STRIPE_ENABLED=false`): the checkoutUrl points at payment-service's dev endpoint, so the page shows
-     "Simulate successful/failed payment" buttons (`POST /api/payments/dev/{id}/succeed|fail`).
+     "Simulate successful/failed payment" buttons (`POST /api/v1/payments/dev/{id}/succeed|fail`).
 4. `payment.completed` → booking `CONFIRMED` → ticket-service issues tickets; `/bookings/:id` polls
    `GET /api/v1/tickets/booking/{id}` until they appear.
 5. QR codes (`/api/v1/tickets/{id}/qr`) need the token, so they're fetched as blobs, not plain `<img src>`.

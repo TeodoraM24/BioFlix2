@@ -31,6 +31,9 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
     List<Booking> findAllByOrderByCreatedAtDesc(Limit limit);
 
+    /** Metric bioflix_bookings{status=...}. */
+    long countByStatus(BookingStatus status);
+
     /** Ids only – the expiry job handles each booking in its own transaction. */
     @Query("select b.id from Booking b where b.status = :status and b.expiresAt < :now order by b.expiresAt")
     List<UUID> findIdsByStatusAndExpiresAtBefore(@Param("status") BookingStatus status, @Param("now") Instant now);

@@ -26,6 +26,9 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEvent, UUID> 
 
     List<OutboxEvent> findByAggregateIdOrderByCreatedAtAsc(UUID aggregateId);
 
+    /** Events not yet confirmed by RabbitMQ (metric bioflix_outbox_pending). */
+    long countByPublishedAtIsNull();
+
     @Modifying
     @Query("delete from OutboxEvent e where e.publishedAt is not null and e.publishedAt < :before")
     int deletePublishedBefore(@Param("before") Instant before);

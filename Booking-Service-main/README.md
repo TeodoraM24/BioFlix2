@@ -84,8 +84,13 @@ Catalog slår først igennem efter op til 30 sekunder.
 - Hver loglinje har `correlationId` = bookingId (fx `INFO [booking-service,9f6c2a1e-…]`), samme værdi som
   `correlationId` i event-envelopen, så én booking kan følges gennem alle services' logs. Sendes headeren
   `X-Correlation-Id`, bruges den, indtil bookingen kendes.
+- correlationId sendes også med i gRPC-kaldet til Catalog som metadata `x-correlation-id`
+  (`CorrelationIdClientInterceptor`), så kaldet kan følges i begge services' logs.
 - Prometheus-metrics på `/actuator/prometheus` (HTTP-kald, JVM, database-pool, RabbitMQ) med tagget
-  `application=booking-service`.
+  `application=booking-service`, plus forretningsmetrikker (`BookingMetrics`):
+  - `bioflix_bookings{status=...}` – antal bookinger pr. status, talt i databasen (samme værdi i alle pods –
+    brug `max` i Grafana)
+  - `bioflix_outbox_pending` – events i outboxen, som RabbitMQ endnu ikke har bekræftet (stiger, hvis RabbitMQ er nede)
 
 ## Events (`cinema.events`, envelope `{eventId, type, version, occurredAt, producer, correlationId, data}`)
 Fuld beskrivelse med schemas: [`docs/asyncapi.yaml`](docs/asyncapi.yaml). Publiceres via **outbox**

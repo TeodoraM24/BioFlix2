@@ -20,4 +20,7 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
     List<Payment> findByStatusOrderByCreatedAtDesc(PaymentStatus status, Limit limit);
 
     List<Payment> findAllByOrderByCreatedAtDesc(Limit limit);
+
+    /** Metric bioflix_payments{status=...}. */
+    long countByStatus(PaymentStatus status);
 }

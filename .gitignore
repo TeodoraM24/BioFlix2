@@ -2,3 +2,6 @@
 .idea/
 *.iml
 target/
+
+# Local secrets (e.g. STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET for docker compose) - never commit
+.env

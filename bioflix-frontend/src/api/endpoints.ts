@@ -111,27 +111,32 @@ export const bookingApi = {
 
 // ================================================================ payment-service
 
+const PAYMENTS = '/api/v1/payments';
+
 export const paymentApi = {
   /**
    * Call right after creating a booking. 404 until payment-service has consumed booking.created – retry.
    * Creates the Stripe Checkout session on first call; redirect the browser to checkoutUrl.
    */
   forBooking: (bookingId: string, signal?: AbortSignal) =>
-    apiRequest<Payment>(`/api/payments/booking/${enc(bookingId)}`, { signal }),
-  mine: (signal?: AbortSignal) => apiRequest<Payment[]>('/api/payments/me', { signal }),
+    apiRequest<Payment>(`${PAYMENTS}/booking/${enc(bookingId)}`, { signal }),
+  mine: (signal?: AbortSignal) => apiRequest<Payment[]>(`${PAYMENTS}/me`, { signal }),
   /** ADMIN */
   list: (status?: PaymentStatus, limit?: number, signal?: AbortSignal) =>
-    apiRequest<Payment[]>(`/api/payments${query({ status, limit })}`, { signal }),
+    apiRequest<Payment[]>(`${PAYMENTS}${query({ status, limit })}`, { signal }),
 
   /** Dev mode only (STRIPE_ENABLED=false): simulate the Stripe result. */
   devSucceed: (bookingId: string) =>
-    apiRequest<Payment>(`/api/payments/dev/${enc(bookingId)}/succeed`, { method: 'POST' }),
-  devFail: (bookingId: string) => apiRequest<Payment>(`/api/payments/dev/${enc(bookingId)}/fail`, { method: 'POST' }),
+    apiRequest<Payment>(`${PAYMENTS}/dev/${enc(bookingId)}/succeed`, { method: 'POST' }),
+  devFail: (bookingId: string) => apiRequest<Payment>(`${PAYMENTS}/dev/${enc(bookingId)}/fail`, { method: 'POST' }),
 };
 
-/** In dev mode payment-service returns a fake checkoutUrl pointing at its own dev endpoint (not reachable). */
+/**
+ * In dev mode payment-service returns a fake checkoutUrl pointing at its own dev endpoint (not reachable).
+ * Matches both /api/v1/payments/dev/ and the old /api/payments/dev/, so it works with old and new payment-service.
+ */
 export function isDevCheckoutUrl(url: string | null | undefined): boolean {
-  return !!url && url.includes('/api/payments/dev/');
+  return !!url && /\/api\/(v1\/)?payments\/dev\//.test(url);
 }
 
 // ================================================================ ticket-service

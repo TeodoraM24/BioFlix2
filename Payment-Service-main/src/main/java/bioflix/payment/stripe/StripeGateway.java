@@ -43,7 +43,7 @@ public class StripeGateway {
     @PostConstruct
     void init() {
         if (!props.enabled()) {
-            log.warn("Stripe is DISABLED (dev mode). Use POST /api/payments/dev/{bookingId}/succeed|fail to simulate.");
+            log.warn("Stripe is DISABLED (dev mode). Use POST /api/v1/payments/dev/{bookingId}/succeed|fail to simulate.");
             return;
         }
         if (isBlank(props.secretKey()) || isBlank(props.webhookSecret())) {
@@ -89,7 +89,7 @@ public class StripeGateway {
         Instant expiresAt = now.plus(props.checkoutValidFor());
         if (!props.enabled()) {
             return new CheckoutSession("dev_cs_" + UUID.randomUUID(),
-                    "http://localhost:8084/api/payments/dev/" + payment.getBookingId(), expiresAt);
+                    "http://localhost:8084/api/v1/payments/dev/" + payment.getBookingId(), expiresAt);
         }
 
         String bookingId = payment.getBookingId().toString();

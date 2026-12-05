@@ -111,7 +111,7 @@ By default the system runs without external accounts:
 - **Login:** user-service issues test tokens on `POST /api/v1/dev/token` (profile `dev`).
   Users with the e-mail `admin@bioflix.local` become `ADMIN`.
 - **Payment:** payment-service does not call Stripe (`STRIPE_ENABLED=false`). Use
-  `POST /api/payments/dev/{bookingId}/succeed` or `/fail` instead.
+  `POST /api/v1/payments/dev/{bookingId}/succeed` or `/fail` instead.
 - **E-mail:** everything ends up in Mailpit.
 
 Real Auth0 and Stripe (test mode):
@@ -199,6 +199,9 @@ Besides the usual HTTP and JVM metrics there are business metrics:
 | `bioflix_outbox_pending` | user | Events in the outbox not yet confirmed by RabbitMQ (rises if RabbitMQ is down) |
 | `bioflix_outbox_published_total{type}` / `bioflix_outbox_publish_failures_total{type}` | user | Sent / failed attempts per event type |
 | `bioflix_notifications_total{template,channel,outcome}` | notification | Sent, failed, duplicate and handed-over (`dispatched`) e-mails/SMS per template |
+| `bioflix_outbox_pending` | booking, payment | Same as in user-service, for booking- and payment-service's own outbox |
+| `bioflix_bookings{status}` | booking | Bookings per status (`PENDING_PAYMENT`, `CONFIRMED`, `CANCELLED`, `EXPIRED`), counted in the database – use `max`, not `sum`, across pods |
+| `bioflix_payments{status}` | payment | Payments per status (`PENDING`, `COMPLETED`, `FAILED`, `CANCELLED`, `REFUNDED`), counted in the database |
 
 **Serverless (KEDA):** in the cluster notification-service does not send e-mails itself (`MAIL_DELIVERY=queue`) but
 puts them as jobs in `notification-service.email-jobs`. [Email-Function](Email-Function/README.md) runs as a KEDA
@@ -236,11 +239,11 @@ They need Docker (Testcontainers starts Postgres, RabbitMQ and Mailpit).
 | Level | Where | Run locally |
 |---|---|---|
 | Unit | `*/src/test/.../service`, `.../messaging`, `.../auth` | `mvn test` in the service folder |
-| Integration (REST, database, RabbitMQ) | `User-Service-main`, `Notification-Service-main`, `Gateway-Service-main` | `mvn verify` in the service folder |
-| System (services together) | `System-Tests`: user ↔ notification (RabbitMQ), booking ↔ catalog (gRPC) | `mvn verify` in `System-Tests` |
+| Integration (REST, database, RabbitMQ) | `User-Service-main`, `Notification-Service-main`, `Gateway-Service-main`, `Booking-Service-main`, `Payment-Service-main` | `mvn verify` in the service folder |
+| System (services together) | `System-Tests`: user ↔ notification (RabbitMQ), booking ↔ catalog (gRPC), booking ↔ payment (saga over RabbitMQ) | `mvn verify` in `System-Tests` |
 | End-to-end (frontend in a browser) | `bioflix-frontend/e2e` (Playwright) | `npm run test:e2e` in `bioflix-frontend`, see [e2e/README.md](bioflix-frontend/e2e/README.md) |
 
-`System-Tests` builds the real service images from their Dockerfiles and runs them together. There are two tests,
+`System-Tests` builds the real service images from their Dockerfiles and runs them together. There are three tests,
 each run as its own job in `.github/workflows/system-tests.yml`:
 
 - **`UserNotificationCooperationTest` (asynchronous, RabbitMQ):** user-service and notification-service with a
@@ -252,6 +255,12 @@ each run as its own job in `.github/workflows/system-tests.yml`:
   map, seat types and prices come from catalog over gRPC (the client never sets a price), a showtime catalog does not
   know is 404, a showtime cancelled in catalog cannot be booked, and after the movie is deleted in catalog (tombstone)
   the old showtime still resolves in booking.
+- **`BookingPaymentSagaTest` (asynchronous saga, RabbitMQ):** booking-service and payment-service with a Postgres
+  each, one RabbitMQ, and catalog-service (MongoDB) for the showtime. Payment runs in dev mode, so the test plays
+  Stripe. It checks the whole saga: a booking gets a pending payment for the right amount, a successful payment
+  confirms it, a failed payment cancels it and releases the seat, cancelling a paid booking refunds the payment
+  (compensation), cancelling before payment cancels the payment, and money arriving after that is refunded at once.
+  It also checks that both services log the same correlationId (the bookingId) and expose the business metrics.
 
 Run one of them with `mvn verify -Dtest=BookingCatalogCooperationTest` in `System-Tests`. The first run takes a few
 minutes because the images have to be built.

@@ -60,14 +60,15 @@ spring:
             - id: stripe-webhook
               uri: ${PAYMENT_SERVICE_URL:http://localhost:8084}
               predicates:
-                - Path=/api/payments/webhook/**
+                # payment-service serves /api/v1/payments; /api/payments kept for old clients / Stripe CLI setups
+                - Path=/api/v1/payments/webhook/**,/api/payments/webhook/**
               metadata:
                 auth: none
 
             - id: payment
               uri: ${PAYMENT_SERVICE_URL:http://localhost:8084}
               predicates:
-                - Path=/api/payments/**
+                - Path=/api/v1/payments/**,/api/payments/**
               metadata:
                 auth: required
 

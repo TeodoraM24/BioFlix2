@@ -3,6 +3,7 @@ name: System tests
 # Builds the real service images from their Dockerfiles and runs them together to check that they cooperate:
 #  - user-notification: user-service + notification-service (Postgres x2, RabbitMQ, Mailpit) through events
 #  - booking-catalog:   booking-service + catalog-service (Postgres, MongoDB, RabbitMQ) through gRPC
+#  - booking-payment:   the booking saga - booking-service + payment-service (+ catalog) through RabbitMQ events
 on:
   push:
     branches: [main]
@@ -11,6 +12,7 @@ on:
       - 'Notification-Service-main/**'
       - 'Booking-Service-main/**'
       - 'Catalog-Service-main/**'
+      - 'Payment-Service-main/**'
       - 'System-Tests/**'
       - '.github/workflows/system-tests.yml'
   pull_request:
@@ -20,6 +22,7 @@ on:
       - 'Notification-Service-main/**'
       - 'Booking-Service-main/**'
       - 'Catalog-Service-main/**'
+      - 'Payment-Service-main/**'
       - 'System-Tests/**'
       - '.github/workflows/system-tests.yml'
   workflow_dispatch:
@@ -65,4 +68,25 @@ jobs:
         if: failure()
         with:
           name: system-test-reports-booking-catalog
+          path: System-Tests/target/surefire-reports/
+
+  booking-payment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: System-Tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: System-Tests/pom.xml
+      - run: mvn -B verify -Dtest=BookingPaymentSagaTest
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: system-test-reports-booking-payment
           path: System-Tests/target/surefire-reports/

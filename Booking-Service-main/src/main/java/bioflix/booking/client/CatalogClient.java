@@ -32,6 +32,7 @@ import java.util.concurrent.TimeUnit;
  *   <li>Cache: a successful answer is kept for a short time (cache "showtimes", see spring.cache in
  *       application.yml), so many customers looking at the same seat map don't each call Catalog.
  *       Errors are not cached.</li>
+ *   <li>The correlationId is sent along as gRPC metadata (see {@link CorrelationIdClientInterceptor}).</li>
  * </ul>
  */
 @Component
@@ -43,7 +44,7 @@ public class CatalogClient {
 
     public CatalogClient(CatalogServiceGrpc.CatalogServiceBlockingStub catalogStub,
                          @Value("${app.catalog.timeout:2s}") Duration timeout) {
-        this.catalogStub = catalogStub;
+        this.catalogStub = catalogStub.withInterceptors(new CorrelationIdClientInterceptor());
         this.timeout = timeout;
         this.circuitBreaker = CircuitBreaker.of("catalog", CircuitBreakerConfig.custom()
                 .slidingWindowSize(10)

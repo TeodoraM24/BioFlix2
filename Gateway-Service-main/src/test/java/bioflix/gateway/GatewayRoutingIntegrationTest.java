@@ -136,6 +136,30 @@ class GatewayRoutingIntegrationTest {
     }
 
     @Test
+    void versionedStripeWebhookNeedsNoTokenEither() throws Exception {
+        HttpResponse<String> response = send("POST", "/api/v1/payments/webhook/stripe", null, true);
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        JsonNode seen = json.readTree(response.body());
+        assertThat(seen.get("path").asString()).isEqualTo("/api/v1/payments/webhook/stripe");
+        assertThat(seen.get("role").isNull()).isTrue();
+    }
+
+    @Test
+    void versionedPaymentRoutesNeedATokenAndGetTheRealIdentity() throws Exception {
+        int before = BACKEND_CALLS.get();
+        assertThat(send("GET", "/api/v1/payments/me", null, true).statusCode()).isEqualTo(401);
+        assertThat(BACKEND_CALLS.get()).isEqualTo(before);
+
+        HttpResponse<String> response = send("GET", "/api/v1/payments/me", "Bearer good", true);
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        JsonNode seen = json.readTree(response.body());
+        assertThat(seen.get("userId").asString()).isEqualTo(ANNA);
+        assertThat(seen.get("path").asString()).isEqualTo("/api/v1/payments/me");
+    }
+
+    @Test
     void userRoutesKeepTheTokenForUserServiceToCheck() throws Exception {
         HttpResponse<String> response = send("GET", "/api/v1/users/me", "Bearer anything", true);
 

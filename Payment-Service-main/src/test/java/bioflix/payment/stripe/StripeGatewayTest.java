@@ -61,7 +61,7 @@ class StripeGatewayTest {
 
         StripeGateway.CheckoutSession session = dev.createCheckoutSession(p, "BioFlix booking", NOW);
         assertThat(session.id()).startsWith("dev_cs_");
-        assertThat(session.url()).isEqualTo("http://localhost:8084/api/payments/dev/" + p.getBookingId());
+        assertThat(session.url()).isEqualTo("http://localhost:8084/api/v1/payments/dev/" + p.getBookingId());
         assertThat(session.expiresAt()).isEqualTo(NOW.plus(Duration.ofMinutes(45)));
 
         assertThat(dev.refund(p)).isEqualTo("dev_re_" + p.getId());

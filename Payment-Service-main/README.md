@@ -6,6 +6,8 @@ Taler med resten via RabbitMQ (`cinema.events`).
 - **REST API v1:** `/api/v1/payments` – Swagger UI på `/swagger-ui.html`, OpenAPI-spec på `/v3/api-docs`.
 - **Events:** [`docs/asyncapi.yaml`](docs/asyncapi.yaml) (AsyncAPI 3.0) – hvad vi publicerer og lytter på.
 - **Logs:** hver linje har `[payment-service,<bookingId>]` – samme correlationId som i booking-service og i eventene.
+- **Metrics:** `/actuator/prometheus` med forretningsmetrikkerne `bioflix_payments{status=...}` (betalinger pr. status,
+  talt i databasen) og `bioflix_outbox_pending` (events, RabbitMQ endnu ikke har bekræftet).
 
 ## Kør lokalt med rigtig Stripe (testnøgler – standard)
 1. Opret en gratis Stripe-konto, slå **Test mode** til og kopiér `sk_test_...` (Developers → API keys).
@@ -14,8 +16,10 @@ Taler med resten via RabbitMQ (`cinema.events`).
    stripe login
    stripe listen --forward-to localhost:8084/api/v1/payments/webhook/stripe
    ```
-   Kopiér den `whsec_...`, den skriver ud.
-3. Sæt i Run Configuration (aldrig i Git):
+   Kopiér den `whsec_...`, den skriver ud. Kører hele systemet med `docker compose`, har payment-service ingen port
+   på din maskine – send så webhooks gennem gatewayen: `--forward-to localhost:8090/api/v1/payments/webhook/stripe`.
+3. Sæt i Run Configuration (aldrig i Git) – eller, med `docker compose`, i en `.env`-fil i roden af repoet
+   (`STRIPE_ENABLED=true` + de to nøgler; `.env` er i `.gitignore`):
    ```
    STRIPE_SECRET_KEY=sk_test_...
    STRIPE_WEBHOOK_SECRET=whsec_...
