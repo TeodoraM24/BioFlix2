@@ -28,3 +28,12 @@ updates:
     open-pull-requests-limit: 2
     commit-message:
       prefix: "catalog"
+    ignore:
+      # Stay on Java 21 (LTS), which the service is built for. Non-LTS runtimes (e.g. 24) are only supported
+      # for a few months; moving to the next LTS (25) is a deliberate decision, not a bot update.
+      - dependency-name: "eclipse-temurin"
+        update-types: ["version-update:semver-major"]
+      # The build image's tag also contains the JDK (3.9-eclipse-temurin-21). Only patch updates, so the build keeps
+      # Maven 3.9 with JDK 21 – a newer JDK in the build image can break tools such as Lombok.
+      - dependency-name: "maven"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]

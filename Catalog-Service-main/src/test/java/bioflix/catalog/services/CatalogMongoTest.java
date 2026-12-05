@@ -6,6 +6,8 @@ import bioflix.catalog.entity.Movie;
 import bioflix.catalog.entity.MovieStatus;
 import bioflix.catalog.entity.Showtime;
 import bioflix.catalog.entity.ShowtimeStatus;
+import bioflix.catalog.migration.V002_SeedDemoData;
+import bioflix.catalog.migration.V003_UniqueHallNamePerCinema;
 import bioflix.catalog.repository.HallRepository;
 import bioflix.catalog.repository.MovieRepository;
 import bioflix.catalog.repository.ShowtimeRepository;
@@ -20,6 +22,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.core.env.Environment;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.index.IndexInfo;
+import org.springframework.mock.env.MockEnvironment;
 import org.testcontainers.containers.MongoDBContainer;   // 2.x: org.testcontainers.mongodb.MongoDBContainer
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -60,6 +65,8 @@ class CatalogMongoTest {
     HallRepository halls;
     @Autowired
     Environment environment;
+    @Autowired
+    MongoTemplate mongoTemplate;
 
     @BeforeEach
     @AfterEach
@@ -235,5 +242,78 @@ class CatalogMongoTest {
         String url = "http://localhost:" + environment.getProperty("local.server.port") + path;
         return HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(url)).GET().build(),
                 HttpResponse.BodyHandlers.ofString());
+    }
+
+    // ---------------------------------------------------------------- migrations run on purpose
+
+    @Test
+    @DisplayName("Seed migration (switch on): inserts the demo data once, skips a database with data, rollback removes it")
+    void seedInsertsDemoDataAndRollbackRemovesIt() {
+        halls.deleteAll();   // the seed only runs on an empty catalog (movies and showtimes are removed by clean())
+        V002_SeedDemoData seed = new V002_SeedDemoData();
+        MockEnvironment seedOn = new MockEnvironment().withProperty("app.seed-data", "true");
+        Instant now = Instant.now();
+
+        seed.execute(mongoTemplate, seedOn);
+
+        assertEquals(3, movies.count());
+        assertEquals(2, halls.count());
+        assertEquals(12, showtimes.count());
+        assertTrue(movies.findBySlug("neon-harbor").isPresent());
+        assertTrue(showtimes.findAll().stream().allMatch(s -> s.getStatus() == ShowtimeStatus.SCHEDULED
+                && s.getStartsAt().isAfter(now) && s.getEndsAt().isAfter(s.getStartsAt())));
+
+        seed.execute(mongoTemplate, seedOn);   // a database with data is left alone
+        assertEquals(3, movies.count());
+
+        seed.rollback(mongoTemplate);
+        assertEquals(0, movies.count());
+        assertEquals(0, halls.count());
+        assertEquals(0, showtimes.count());
+    }
+
+    @Test
+    @DisplayName("Seed migration (switch off): inserts nothing, even into an empty database")
+    void seedSwitchedOffInsertsNothing() {
+        halls.deleteAll();
+
+        new V002_SeedDemoData().execute(mongoTemplate, new MockEnvironment().withProperty("app.seed-data", "false"));
+
+        assertEquals(0, movies.count());
+        assertEquals(0, halls.count());
+    }
+
+    @Test
+    @DisplayName("Migration V003: skips the unique index while duplicates exist, creates it without them, rollback drops it")
+    void uniqueHallIndexMigration() {
+        V003_UniqueHallNamePerCinema migration = new V003_UniqueHallNamePerCinema();
+        String name = "Dup " + UUID.randomUUID();
+        try {
+            migration.rollback(mongoTemplate);                         // start without the index
+            assertFalse(hasHallIndex());
+            halls.save(hall(name, "Bioflix Dup"));
+            halls.save(hall(name, "Bioflix Dup"));                     // allowed while there is no index
+
+            migration.execute(mongoTemplate);                          // duplicates: index is skipped, no crash
+            assertFalse(hasHallIndex());
+
+            halls.deleteAll(halls.findAll().stream().filter(h -> name.equals(h.getName())).toList());
+            migration.execute(mongoTemplate);                          // no duplicates: index is created
+            assertTrue(hasHallIndex());
+
+            migration.rollback(mongoTemplate);
+            assertFalse(hasHallIndex());
+            migration.rollback(mongoTemplate);                         // nothing to drop: no error
+        } finally {
+            halls.deleteAll(halls.findAll().stream().filter(h -> name.equals(h.getName())).toList());
+            if (!hasHallIndex()) {
+                migration.execute(mongoTemplate);                      // leave the index for the other tests
+            }
+        }
+    }
+
+    private boolean hasHallIndex() {
+        return mongoTemplate.indexOps("halls").getIndexInfo().stream()
+                .map(IndexInfo::getName).anyMatch("cinema_hall_name"::equals);
     }
 }
