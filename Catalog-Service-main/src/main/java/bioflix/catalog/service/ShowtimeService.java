@@ -62,10 +62,10 @@ public class ShowtimeService {
     }
 
     public ShowtimeResponse create(ShowtimeRequest request) {
-        Movie movie = movieService.find(request.movieId());
-        if (movie.isDeleted()) {
-            throw new NotFoundException("Movie", request.movieId());   // no new showtimes for a deleted movie
-        }
+        // Read the movie from the database, not from the per-pod cache: another pod may have changed its duration
+        // or deleted it within the last 60 s, and the end time is calculated from the duration. A deleted movie
+        // (tombstone) is 404 – it cannot get new showtimes.
+        Movie movie = movieService.findActive(request.movieId());
         Hall hall = hallService.find(request.hallId());
         validatePrices(request, hall);
 

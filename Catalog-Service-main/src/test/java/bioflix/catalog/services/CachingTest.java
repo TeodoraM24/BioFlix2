@@ -1,10 +1,14 @@
 package bioflix.catalog.services;
 
 import bioflix.catalog.dto.MovieRequest;
+import bioflix.catalog.dto.ShowtimeRequest;
 import bioflix.catalog.entity.AgeRating;
 import bioflix.catalog.entity.Hall;
 import bioflix.catalog.entity.Movie;
 import bioflix.catalog.entity.MovieStatus;
+import bioflix.catalog.entity.SeatType;
+import bioflix.catalog.entity.ShowFormat;
+import bioflix.catalog.entity.Showtime;
 import bioflix.catalog.mapper.CatalogMapper;
 import bioflix.catalog.repository.HallRepository;
 import bioflix.catalog.repository.MovieRepository;
@@ -12,6 +16,7 @@ import bioflix.catalog.repository.ShowtimeRepository;
 import bioflix.catalog.service.CatalogValidation;
 import bioflix.catalog.service.HallService;
 import bioflix.catalog.service.MovieService;
+import bioflix.catalog.service.ShowtimeService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,10 +29,15 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
@@ -56,6 +66,10 @@ class CachingTest {
         @Bean HallService hallService(HallRepository h, CatalogMapper mapper, CatalogValidation v) {
             return new HallService(h, mapper, v);
         }
+        @Bean ShowtimeService showtimeService(ShowtimeRepository s, MovieService m, HallService h,
+                                              CatalogMapper mapper, CatalogValidation v) {
+            return new ShowtimeService(s, m, h, mapper, v);
+        }
     }
 
     @Autowired MovieService movieService;
@@ -64,6 +78,7 @@ class CachingTest {
     @Autowired HallRepository halls;
     @Autowired ShowtimeRepository showtimes;
     @Autowired CacheManager cacheManager;
+    @Autowired ShowtimeService showtimeService;
 
     @BeforeEach
     void clean() {
@@ -128,5 +143,30 @@ class CachingTest {
         movieService.find("m1");
 
         verify(movies, times(1)).findById("m1");
+    }
+
+    @Test
+    @DisplayName("A new showtime uses the movie's current duration from the database, not an old cached one")
+    void createShowtime_ignoresCachedMovie() {
+        Movie cached = movie();                       // 120 minutes, read earlier and now in this pod's cache
+        when(movies.findById("m1")).thenReturn(Optional.of(cached));
+        movieService.find("m1");
+
+        Movie changed = movie();                      // another pod has changed the duration to 150 minutes
+        changed.setDurationMinutes(150);
+        when(movies.findById("m1")).thenReturn(Optional.of(changed));
+        when(halls.findById("h1")).thenReturn(Optional.of(Hall.builder().id("h1").name("Sal 1")
+                .cinema(new Hall.CinemaInfo("Bioflix Nørreport", "København"))
+                .rows(List.of(new Hall.SeatRow("A", List.of(new Hall.Seat(1, SeatType.STANDARD))))).build()));
+        when(showtimes.findOverlapping(any(), any(), any())).thenReturn(List.of());
+        when(showtimes.save(any(Showtime.class))).thenAnswer(i -> i.getArgument(0));
+        Instant start = Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MINUTES);
+
+        showtimeService.create(new ShowtimeRequest("m1", "h1", start, ShowFormat.TWO_D, "en", "da",
+                Map.of(SeatType.STANDARD, 13500)));
+
+        org.mockito.ArgumentCaptor<Showtime> saved = org.mockito.ArgumentCaptor.forClass(Showtime.class);
+        verify(showtimes).save(saved.capture());
+        assertEquals(start.plus(Duration.ofMinutes(150 + 25)), saved.getValue().getEndsAt());   // not 120 + 25
     }
 }

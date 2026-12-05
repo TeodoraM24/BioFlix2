@@ -48,7 +48,8 @@ public class CatalogGrpcService extends CatalogServiceGrpc.CatalogServiceImplBas
                 log.warn("gRPC GetShowtime showtimeId={} -> NOT_FOUND", showtimeId);
                 observer.onError(Status.NOT_FOUND.withDescription(e.getMessage()).asRuntimeException());
             } catch (IllegalArgumentException e) {
-                log.warn("gRPC GetShowtime showtimeId={} -> INVALID_ARGUMENT: {}", showtimeId, e.getMessage());
+                log.warn("gRPC GetShowtime showtimeId={} -> INVALID_ARGUMENT: {}", showtimeId,
+                        String.valueOf(e.getMessage()).replaceAll("\\p{Cntrl}", "_"));
                 observer.onError(Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
             } catch (RuntimeException e) {
                 log.error("gRPC GetShowtime showtimeId={} failed", showtimeId, e);

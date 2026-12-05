@@ -1,0 +1,30 @@
+# Prometheus for the docker compose (development) setup.
+# Scrapes the Micrometer endpoint /actuator/prometheus of every BioFlix service over the Docker network.
+# In Kubernetes the pods are found through their prometheus.io/* annotations instead.
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: bioflix-services
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets:
+          - gateway-service:8080
+          - user-service:8081
+          - catalog-service:8082
+          - booking-service:8083
+          - payment-service:8084
+          - ticket-service:8085
+          - notification-service:8086
+    relabel_configs:
+      # "catalog-service:8082" -> label service="catalog-service", the same label Loki uses for the logs
+      - source_labels: [__address__]
+        regex: "([^:]+):.*"
+        target_label: service
+        replacement: "$1"
+
+  - job_name: prometheus
+    static_configs:
+      - targets: [localhost:9090]

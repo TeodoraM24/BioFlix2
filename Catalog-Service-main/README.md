@@ -98,8 +98,8 @@ Everything booking-service needs about one showtime in a single call: the showti
 | gRPC status | When | What booking-service does |
 |---|---|---|
 | `OK` | the showtime exists – **also when it is cancelled** (`status = CANCELLED`) | shows the seat map / creates the booking; rejects bookings for a cancelled or started showtime |
-| `NOT_FOUND` | no showtime with that id | 404 ("no such showtime"); not counted as a failure by the circuit breaker |
-| `INVALID_ARGUMENT` | the id is rejected as invalid | same as `NOT_FOUND` |
+| `NOT_FOUND` | no showtime with that id – also for an id that cannot exist at all (wrong characters, longer than 64; see `service/Ids`) | 404 ("no such showtime"); not counted as a failure by the circuit breaker |
+| `INVALID_ARGUMENT` | safety net only: an `IllegalArgumentException` from catalog; malformed ids are already `NOT_FOUND` | same as `NOT_FOUND` |
 | `INTERNAL` | unexpected error in catalog (logged with stack trace) | 503 – catalog unavailable; counts as a failure |
 | `UNAVAILABLE` / `DEADLINE_EXCEEDED` | catalog is down or slower than booking's 2 s deadline (raised by gRPC, not by catalog) | 503; after repeated failures booking's circuit breaker stops calling catalog for a while and answers 503 at once |
 

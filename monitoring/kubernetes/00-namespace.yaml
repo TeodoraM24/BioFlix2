@@ -1,0 +1,12 @@
+# Monitoring stack for the local Kubernetes cluster (Docker Desktop):
+#   Prometheus  - finds every pod with the annotation prometheus.io/scrape: "true" and scrapes it
+#   Alloy       - reads the logs of every pod through the Kubernetes API and sends them to Loki
+#   Loki        - stores the logs
+#   Grafana     - shows both, http://localhost:30300 (NodePort)
+#
+# Apply:   kubectl apply -f monitoring/kubernetes/
+# Remove:  kubectl delete namespace monitoring   (+ the two ClusterRoles/ClusterRoleBindings, see the files)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring

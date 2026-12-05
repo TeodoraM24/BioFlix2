@@ -1,0 +1,42 @@
+// Grafana Alloy for the docker compose (development) setup.
+// Reads the stdout/stderr of every container in the compose project "bioflix" through the Docker socket
+// and pushes the lines to Loki. Each stream gets the label service = the compose service name,
+// the same label Prometheus puts on the metrics. (Alloy replaces Promtail, which is end of life.)
+
+discovery.docker "bioflix" {
+  host = "unix:///var/run/docker.sock"
+
+  filter {
+    name   = "label"
+    values = ["com.docker.compose.project=bioflix"]
+  }
+}
+
+discovery.relabel "bioflix" {
+  targets = []
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+}
+
+loki.source.docker "bioflix" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.docker.bioflix.targets
+  relabel_rules = discovery.relabel.bioflix.rules
+  labels        = { "environment" = "docker-compose" }
+  forward_to    = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
