@@ -1,0 +1,24 @@
+# Catalog's MongoDB is only reachable from catalog-service ("each service owns its data": no other service and no
+# other pod may read or change the catalog database directly).
+# NB: Docker Desktop's default network does not enforce NetworkPolicies – see catalog-service/networkpolicy.yaml.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: catalog-mongo
+  labels:
+    app: bioflix
+    service: catalog-mongo
+spec:
+  podSelector:
+    matchLabels:
+      service: catalog-mongo
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              service: catalog-service
+      ports:
+        - protocol: TCP
+          port: 27017

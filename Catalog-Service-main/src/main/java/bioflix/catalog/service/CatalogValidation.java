@@ -20,7 +20,15 @@ public class CatalogValidation {
     public static final int DURATION_MIN = 30;
     public static final int DURATION_MAX = 300;
     public static final int AD_MINUTES = 25;
+    /** booking-service accepts seat numbers 1-999, so a hall may not have higher ones. */
+    public static final int SEAT_NUMBER_MAX = 999;
     private static final Pattern SLUG = Pattern.compile("^[a-z0-9]+(-[a-z0-9]+)*$");
+    /**
+     * Row labels are 1-2 uppercase letters (A-Z, AA-ZZ). booking-service only accepts seats in rows like that
+     * (it upper-cases the customer's input and looks the label up in catalog's seat map), so any other label
+     * would create seats that can never be booked.
+     */
+    private static final Pattern ROW_LABEL = Pattern.compile("^[A-Z]{1,2}$");
 
     public List<String> validateSlug(String slug) {
         List<String> errors = new ArrayList<>();
@@ -79,6 +87,9 @@ public class CatalogValidation {
                 errors.add("Row label is required");
                 continue;
             }
+            if (!ROW_LABEL.matcher(label).matches()) {
+                errors.add("Row label must be 1-2 uppercase letters (A-Z, AA-ZZ): " + label);
+            }
             if (!labels.add(label)) {
                 errors.add("Duplicate row label: " + label);
             }
@@ -88,8 +99,8 @@ public class CatalogValidation {
             }
             Set<Integer> numbers = new HashSet<>();
             for (Hall.Seat seat : row.getSeats()) {
-                if (seat.getNumber() < 1) {
-                    errors.add("Seat number must be at least 1 in row " + label);
+                if (seat.getNumber() < 1 || seat.getNumber() > SEAT_NUMBER_MAX) {
+                    errors.add("Seat number must be between 1 and " + SEAT_NUMBER_MAX + " in row " + label);
                 } else if (!numbers.add(seat.getNumber())) {
                     errors.add("Duplicate seat " + label + seat.getNumber());
                 }
@@ -104,10 +115,5 @@ public class CatalogValidation {
             throw new IllegalArgumentException("Duration must be positive: " + durationMinutes);
         }
         return startsAt.plus(Duration.ofMinutes((long) durationMinutes + AD_MINUTES));
-    }
-
-    /** Back-to-back showtimes (one ends exactly when the next starts) do not overlap. */
-    public boolean overlaps(Instant start1, Instant end1, Instant start2, Instant end2) {
-        return start1.isBefore(end2) && start2.isBefore(end1);
     }
 }

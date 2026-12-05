@@ -21,10 +21,25 @@ spec:
         prometheus.io/path: /actuator/prometheus
         prometheus.io/port: "8082"
     spec:
+      # Pod hardening: run as an unprivileged user (a fixed UID, because the image's USER is a name that
+      # Kubernetes cannot verify as non-root) and with the default seccomp profile, which blocks unusual system calls.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: catalog-service
-          # Image pushed by the CI pipeline to Docker Hub (the local Docker Desktop cluster pulls it from there)
+          # Image pushed by the CI pipeline to Docker Hub (the local Docker Desktop cluster pulls it from there).
+          # ":latest" keeps local deployments simple; a production deployment would pin the commit-SHA tag that the
+          # pipeline also pushes (see "Image versions" in the README).
           image: tmil24/catalog-service:latest
+          securityContext:
+            allowPrivilegeEscalation: false   # no setuid/sudo – the process can never gain more rights
+            readOnlyRootFilesystem: true      # the container cannot change its own files (only /tmp is writable)
+            capabilities:
+              drop: ["ALL"]                   # no special Linux rights
           ports:
             - name: http
               containerPort: 8082
@@ -34,24 +49,47 @@ spec:
             # Spring maps SPRING_MONGODB_URI to spring.mongodb.uri. Mongo runs in the cluster (see kubernetes/mongo).
             - name: SPRING_MONGODB_URI
               value: mongodb://catalog-mongo:27017/catalog_db
-            # JSON logs (one object per line, with requestId and userId as fields) for log tools
+            # JSON logs (one object per line, with correlationId and userId as fields) for log tools
             - name: LOGGING_STRUCTURED_FORMAT_CONSOLE
               value: ecs
+            # Java uses only 25 % of the container memory for its heap by default (~190 MB of the 768Mi limit).
+            # 70 % lets the heap grow to ~540 MB and leaves ~230 MB for everything outside the heap
+            # (JVM, threads, gRPC/Netty buffers) – more would risk the pod being OOMKilled.
+            - name: JAVA_TOOL_OPTIONS
+              value: "-XX:MaxRAMPercentage=70"
+            # Production-like: no API map for an attacker. Swagger UI, the OpenAPI document and gRPC reflection stay
+            # on for development (IDE, docker compose, CI) – see "Security" in the README.
+            - name: SPRINGDOC_SWAGGER_UI_ENABLED
+              value: "false"
+            - name: SPRINGDOC_API_DOCS_ENABLED
+              value: "false"
+            - name: SPRING_GRPC_SERVER_REFLECTION_ENABLED
+              value: "false"
+          # Readiness includes MongoDB (no traffic while it is down), liveness does not (no restart storm) –
+          # see management.endpoint.health.group in application.yml.
           readinessProbe:
             httpGet:
-              path: /actuator/health
+              path: /actuator/health/readiness
               port: 8082
             initialDelaySeconds: 20
             periodSeconds: 10
           livenessProbe:
             httpGet:
-              path: /actuator/health
+              path: /actuator/health/liveness
               port: 8082
             initialDelaySeconds: 45
             periodSeconds: 15
           resources:
             requests:
-              cpu: 100m
+              cpu: 100m          # the HPA scales on this (70 %)
               memory: 256Mi
             limits:
+              cpu: "1"           # a runaway pod cannot take the whole node's CPU from the other services
               memory: 768Mi
+          volumeMounts:
+            # Java and Tomcat need a writable temp folder; everything else is read-only
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

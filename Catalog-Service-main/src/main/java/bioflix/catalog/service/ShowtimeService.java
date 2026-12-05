@@ -36,8 +36,9 @@ public class ShowtimeService {
     private final CatalogMapper mapper;
     private final CatalogValidation validation;
 
+    /** Public list of a movie's upcoming showtimes. A deleted movie is 404 here too, like GET /movies/{id}. */
     public List<ShowtimeResponse> listForMovie(String movieId) {
-        Movie movie = movieService.find(movieId);
+        Movie movie = movieService.findActive(movieId);
         return showtimes
                 .findByMovieIdAndStatusAndStartsAtAfterOrderByStartsAtAsc(
                         movieId, ShowtimeStatus.SCHEDULED, Instant.now())
@@ -61,7 +62,10 @@ public class ShowtimeService {
     }
 
     public ShowtimeResponse create(ShowtimeRequest request) {
-        Movie movie = movieService.find(request.movieId());
+        // Read the movie from the database, not from the per-pod cache: another pod may have changed its duration
+        // or deleted it within the last 60 s, and the end time is calculated from the duration. A deleted movie
+        // (tombstone) is 404 – it cannot get new showtimes.
+        Movie movie = movieService.findActive(request.movieId());
         Hall hall = hallService.find(request.hallId());
         validatePrices(request, hall);
 
@@ -88,8 +92,18 @@ public class ShowtimeService {
         return mapper.toResponse(saved, movie, hall);
     }
 
+    /**
+     * Cancelling twice gives the same result (idempotent). A showtime that has already started cannot be cancelled:
+     * it has taken place, and its bookings and tickets were used.
+     */
     public ShowtimeResponse cancel(String id) {
         Showtime showtime = find(id);
+        if (showtime.getStatus() == ShowtimeStatus.CANCELLED) {
+            return toResponse(showtime);   // already cancelled: nothing to change
+        }
+        if (!showtime.getStartsAt().isAfter(Instant.now())) {
+            throw new ConflictException("Showtime " + showtime.getId() + " has already started and cannot be cancelled");
+        }
         showtime.setStatus(ShowtimeStatus.CANCELLED);
         Showtime saved = showtimes.save(showtime);
         log.info("Showtime cancelled: id={} movieId={}", saved.getId(), saved.getMovieId());
@@ -111,6 +125,6 @@ public class ShowtimeService {
     }
 
     private Showtime find(String id) {
-        return showtimes.findById(id).orElseThrow(() -> new NotFoundException("Showtime", id));
+        return showtimes.findById(Ids.require(id, "Showtime")).orElseThrow(() -> new NotFoundException("Showtime", id));
     }
 }

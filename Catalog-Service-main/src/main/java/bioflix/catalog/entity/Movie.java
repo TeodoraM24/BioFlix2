@@ -12,6 +12,7 @@ import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 import org.springframework.data.mongodb.core.mapping.Field;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -57,4 +58,16 @@ public class Movie {
 
     @Field("status")
     private MovieStatus status;
+
+    /**
+     * Tombstone: set when the movie is deleted. The document is kept, so showtimes and bookings that point to
+     * it stay valid, but the movie is hidden from all public reads and cannot get new showtimes.
+     * null = not deleted.
+     */
+    @Field("deletedAt")
+    private Instant deletedAt;
+
+    public boolean isDeleted() {
+        return deletedAt != null;
+    }
 }

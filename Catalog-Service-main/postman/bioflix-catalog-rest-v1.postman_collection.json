@@ -1499,7 +1499,46 @@
       "name": "5 Cleanup and delete rules",
       "item": [
         {
-          "name": "1. Cancel showtime",
+          "name": "1. Delete movie with an upcoming showtime -> 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "{{adminRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{catalogHttp}}/api/v1/movies/{{createdMovieId}}",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "movies",
+                "{{createdMovieId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2. Cancel showtime",
           "event": [
             {
               "listen": "test",
@@ -1540,7 +1579,7 @@
           }
         },
         {
-          "name": "2. Cancelled showtime is still readable (tombstone)",
+          "name": "3. Cancelled showtime is still readable (tombstone)",
           "event": [
             {
               "listen": "test",
@@ -1571,14 +1610,14 @@
           }
         },
         {
-          "name": "3. Delete movie that has showtimes -> 409",
+          "name": "4. Delete movie whose showtimes are cancelled -> 204 (tombstone)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                  "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
                 ]
               }
             }
@@ -1610,7 +1649,68 @@
           }
         },
         {
-          "name": "4. Create movie without showtimes",
+          "name": "5. Deleted movie is hidden -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{catalogHttp}}/api/v1/movies/{{createdMovieId}}",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "movies",
+                "{{createdMovieId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "6. Showtime of the deleted movie is still readable -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Still shows the movie it belongs to\", () => pm.expect(pm.response.json().movieId).to.eql(pm.collectionVariables.get(\"createdMovieId\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{catalogHttp}}/api/v1/showtimes/{{createdShowtimeId}}",
+              "host": [
+                "{{catalogHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "showtimes",
+                "{{createdShowtimeId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "7. Create movie without showtimes",
           "event": [
             {
               "listen": "test",
@@ -1662,7 +1762,7 @@
           }
         },
         {
-          "name": "5. Delete movie without showtimes -> 204",
+          "name": "8. Delete movie without showtimes -> 204",
           "event": [
             {
               "listen": "test",
@@ -1701,7 +1801,7 @@
           }
         },
         {
-          "name": "6. Deleted movie -> 404",
+          "name": "9. Deleted movie -> 404",
           "event": [
             {
               "listen": "test",

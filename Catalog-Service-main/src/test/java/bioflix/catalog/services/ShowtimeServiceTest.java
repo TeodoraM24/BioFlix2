@@ -103,6 +103,28 @@ class ShowtimeServiceTest {
     // ----------------------------------------------------------------- create
 
     @Test
+    @DisplayName("listing the showtimes of a deleted movie (tombstone) is 404, like reading the movie itself")
+    void listForMovie_deletedMovie_notFound() {
+        Movie deleted = movie();
+        deleted.setDeletedAt(Instant.now().minus(Duration.ofDays(1)));
+        when(movies.findById("m1")).thenReturn(Optional.of(deleted));
+
+        assertThrows(NotFoundException.class, () -> service.listForMovie("m1"));
+        verifyNoInteractions(showtimes);
+    }
+
+    @Test
+    @DisplayName("create for a deleted movie (tombstone) is 404 and nothing is saved")
+    void create_deletedMovie_notFound() {
+        Movie deleted = movie();
+        deleted.setDeletedAt(Instant.now().minus(Duration.ofDays(1)));
+        when(movies.findById("m1")).thenReturn(Optional.of(deleted));
+
+        assertThrows(NotFoundException.class, () -> service.create(request(ALL_PRICES)));
+        verify(showtimes, never()).save(any(Showtime.class));
+    }
+
+    @Test
     @DisplayName("create schedules the showtime: ends after duration + ads, DKK, status SCHEDULED")
     void create_valid_schedules() {
         when(movies.findById("m1")).thenReturn(Optional.of(movie()));
@@ -183,6 +205,28 @@ class ShowtimeServiceTest {
         verify(showtimes).save(saved.capture());
         assertEquals(ShowtimeStatus.CANCELLED, saved.getValue().getStatus());
         assertEquals(ShowtimeStatus.CANCELLED, response.status());
+    }
+
+    @Test
+    @DisplayName("cancel of an already cancelled showtime returns it unchanged (idempotent) and saves nothing")
+    void cancel_alreadyCancelled_idempotent() {
+        when(showtimes.findById("s1")).thenReturn(Optional.of(existing(ShowtimeStatus.CANCELLED)));
+        when(movies.findById("m1")).thenReturn(Optional.of(movie()));
+        when(halls.findById("h1")).thenReturn(Optional.of(hall()));
+
+        assertEquals(ShowtimeStatus.CANCELLED, service.cancel("s1").status());
+        verify(showtimes, never()).save(any(Showtime.class));
+    }
+
+    @Test
+    @DisplayName("cancel of a showtime that has already started is a conflict and nothing is saved")
+    void cancel_started_conflict() {
+        Showtime started = existing(ShowtimeStatus.SCHEDULED);
+        started.setStartsAt(Instant.now().minus(Duration.ofMinutes(10)));
+        when(showtimes.findById("s1")).thenReturn(Optional.of(started));
+
+        assertThrows(ConflictException.class, () -> service.cancel("s1"));
+        verify(showtimes, never()).save(any(Showtime.class));
     }
 
     @Test

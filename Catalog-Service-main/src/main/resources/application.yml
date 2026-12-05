@@ -33,6 +33,19 @@ management:
     web:
       exposure:
         include: health,info,prometheus   # /actuator/prometheus is scraped by Prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true   # /actuator/health/liveness and /actuator/health/readiness for Kubernetes
+      group:
+        # Liveness = "is the app itself alive?" – never depends on MongoDB, so a Mongo outage does not make
+        # Kubernetes restart every catalog pod (restarting catalog cannot fix Mongo).
+        liveness:
+          include: livenessState
+        # Readiness = "can it serve requests right now?" – includes MongoDB, so while Mongo is down Kubernetes only
+        # stops sending traffic to the pods and resumes when it is back.
+        readiness:
+          include: readinessState,mongo
 
 springdoc:
   swagger-ui:

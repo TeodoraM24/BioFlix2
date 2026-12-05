@@ -12,6 +12,7 @@ import io.mongock.api.annotations.ChangeUnit;
 import io.mongock.api.annotations.Execution;
 import io.mongock.api.annotations.RollbackExecution;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.env.Environment;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -39,8 +40,20 @@ public class V002_SeedDemoData {
     private static final List<String> SEED_SLUGS =
             List.of("the-last-lighthouse", "neon-harbor", "paper-moons");
 
+    /** Switch for the demo data (application.yml: app.seed-data, env: APP_SEED_DATA). On by default. */
+    static final String SEED_PROPERTY = "app.seed-data";
+
+    /**
+     * Mongock passes in Spring beans by type, so the Environment gives access to app.seed-data.
+     * NB: Mongock records this migration as done even when it is skipped, so switching the seed on later does not
+     * insert demo data into an existing database – start with an empty database for that.
+     */
     @Execution
-    public void execute(MongoTemplate mongo) {
+    public void execute(MongoTemplate mongo, Environment environment) {
+        if (!environment.getProperty(SEED_PROPERTY, Boolean.class, true)) {
+            log.info("Seed skipped: {} is false", SEED_PROPERTY);
+            return;
+        }
         if (mongo.count(new Query(), Movie.class) > 0
                 || mongo.count(new Query(), Hall.class) > 0
                 || mongo.count(new Query(), Showtime.class) > 0) {

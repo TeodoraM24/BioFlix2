@@ -1,0 +1,149 @@
+# Grafana Alloy: reads the logs of every pod through the Kubernetes API (loki.source.kubernetes) and pushes them
+# to Loki. Reading through the API needs no access to the node's files, so one replica is enough for a local
+# cluster. In a large cluster Alloy would run as a DaemonSet that reads /var/log/pods on each node instead.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: alloy
+  namespace: monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: bioflix-alloy
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, namespaces, nodes]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: bioflix-alloy
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: bioflix-alloy
+subjects:
+  - kind: ServiceAccount
+    name: alloy
+    namespace: monitoring
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alloy-config
+  namespace: monitoring
+data:
+  config.alloy: |
+    discovery.kubernetes "pods" {
+      role = "pod"
+    }
+
+    discovery.relabel "pods" {
+      targets = discovery.kubernetes.pods.targets
+
+      // Skip Kubernetes' own pods and the monitoring stack itself
+      rule {
+        source_labels = ["__meta_kubernetes_namespace"]
+        regex         = "kube-system|kube-public|kube-node-lease|monitoring|keda"
+        action        = "drop"
+      }
+
+      // Labels loki.source.kubernetes needs to find the log stream
+      rule {
+        source_labels = ["__meta_kubernetes_namespace"]
+        target_label  = "__pod_namespace__"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_name"]
+        target_label  = "__pod_name__"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_container_name"]
+        target_label  = "__pod_container_name__"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_uid"]
+        target_label  = "__pod_uid__"
+      }
+
+      // Labels stored with the logs - "service" is the same label Prometheus and docker compose use
+      rule {
+        source_labels = ["__meta_kubernetes_pod_label_service"]
+        target_label  = "service"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_namespace"]
+        target_label  = "namespace"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_name"]
+        target_label  = "pod"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_container_name"]
+        target_label  = "container"
+      }
+    }
+
+    loki.source.kubernetes "pods" {
+      targets    = discovery.relabel.pods.output
+      forward_to = [loki.write.local.receiver]
+    }
+
+    loki.write "local" {
+      endpoint {
+        url = "http://loki.monitoring.svc:3100/loki/api/v1/push"
+      }
+      external_labels = { "environment" = "kubernetes" }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alloy
+  namespace: monitoring
+  labels:
+    app: monitoring
+    service: alloy
+spec:
+  replicas: 1   # more replicas would read every log line twice
+  selector:
+    matchLabels:
+      service: alloy
+  template:
+    metadata:
+      labels:
+        app: monitoring
+        service: alloy
+    spec:
+      serviceAccountName: alloy
+      containers:
+        - name: alloy
+          image: grafana/alloy:v1.9.0
+          args:
+            - run
+            - --server.http.listen-addr=0.0.0.0:12345
+            - --storage.path=/var/lib/alloy/data
+            - /etc/alloy/config.alloy
+          ports:
+            - name: http
+              containerPort: 12345   # Alloy's own UI (kubectl port-forward -n monitoring deploy/alloy 12345)
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/alloy
+            - name: data
+              mountPath: /var/lib/alloy/data
+      volumes:
+        - name: config
+          configMap:
+            name: alloy-config
+        - name: data
+          emptyDir: {}
