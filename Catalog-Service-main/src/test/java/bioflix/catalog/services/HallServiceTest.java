@@ -5,6 +5,7 @@ import bioflix.catalog.dto.HallResponse;
 import bioflix.catalog.entity.Hall;
 import bioflix.catalog.entity.SeatType;
 import bioflix.catalog.exception.BusinessRuleException;
+import bioflix.catalog.exception.ConflictException;
 import bioflix.catalog.exception.NotFoundException;
 import bioflix.catalog.mapper.CatalogMapper;
 import bioflix.catalog.repository.HallRepository;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DuplicateKeyException;
 
 import java.util.List;
 import java.util.Optional;
@@ -129,5 +131,26 @@ class HallServiceTest {
 
         assertThrows(BusinessRuleException.class, () -> service.create(request));
         verify(halls, never()).save(any(Hall.class));
+    }
+
+    @Test
+    @DisplayName("create of a hall name that already exists in the same cinema is a conflict and nothing is saved")
+    void create_duplicateName_conflict() {
+        when(halls.existsByCinema_NameAndName("Bioflix Nørreport", "Sal 1")).thenReturn(true);
+        HallRequest request = new HallRequest("Sal 1", "Bioflix Nørreport", "København", List.of(
+                new HallRequest.RowDto("A", List.of(seat(1)))));
+
+        assertThrows(ConflictException.class, () -> service.create(request));
+        verify(halls, never()).save(any(Hall.class));
+    }
+
+    @Test
+    @DisplayName("create that loses a race against an identical request (unique index) is a conflict, not a 500")
+    void create_duplicateKeyFromIndex_conflict() {
+        when(halls.save(any(Hall.class))).thenThrow(new DuplicateKeyException("cinema_hall_name"));
+        HallRequest request = new HallRequest("Sal 1", "Bioflix Nørreport", "København", List.of(
+                new HallRequest.RowDto("A", List.of(seat(1)))));
+
+        assertThrows(ConflictException.class, () -> service.create(request));
     }
 }

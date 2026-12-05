@@ -121,7 +121,6 @@ class CachingTest {
     @DisplayName("Deleting a movie removes it from the cache")
     void delete_evictsMovie() {
         when(movies.findById("m1")).thenReturn(Optional.of(movie()));
-        when(showtimes.existsByMovieId("m1")).thenReturn(false);
         movieService.find("m1");
 
         movieService.delete("m1");

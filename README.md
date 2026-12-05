@@ -237,14 +237,24 @@ They need Docker (Testcontainers starts Postgres, RabbitMQ and Mailpit).
 |---|---|---|
 | Unit | `*/src/test/.../service`, `.../messaging`, `.../auth` | `mvn test` in the service folder |
 | Integration (REST, database, RabbitMQ) | `User-Service-main`, `Notification-Service-main`, `Gateway-Service-main` | `mvn verify` in the service folder |
-| System (services together) | `System-Tests` | `mvn verify` in `System-Tests` |
+| System (services together) | `System-Tests`: user ↔ notification (RabbitMQ), booking ↔ catalog (gRPC) | `mvn verify` in `System-Tests` |
 | End-to-end (frontend in a browser) | `bioflix-frontend/e2e` (Playwright) | `npm run test:e2e` in `bioflix-frontend`, see [e2e/README.md](bioflix-frontend/e2e/README.md) |
 
-`System-Tests` builds the real images of user-service and notification-service from their Dockerfiles and runs them
-together with a Postgres each, one RabbitMQ and Mailpit. The test creates, changes and deletes users in
-user-service and checks that notification-service reacts correctly to the events: welcome e-mail, the new e-mail
-address is used for later bookings, no e-mails after deletion, and events written while RabbitMQ is down are
-delivered afterwards (outbox). The first run takes a few minutes because the images have to be built.
+`System-Tests` builds the real service images from their Dockerfiles and runs them together. There are two tests,
+each run as its own job in `.github/workflows/system-tests.yml`:
+
+- **`UserNotificationCooperationTest` (asynchronous, RabbitMQ):** user-service and notification-service with a
+  Postgres each, one RabbitMQ and Mailpit. The test creates, changes and deletes users in user-service and checks
+  that notification-service reacts correctly to the events: welcome e-mail, the new e-mail address is used for later
+  bookings, no e-mails after deletion, and events written while RabbitMQ is down are delivered afterwards (outbox).
+- **`BookingCatalogCooperationTest` (synchronous, gRPC):** booking-service (Postgres, RabbitMQ) and catalog-service
+  (MongoDB). The test creates a movie, hall and showtime in catalog over REST and then uses booking-service: the seat
+  map, seat types and prices come from catalog over gRPC (the client never sets a price), a showtime catalog does not
+  know is 404, a showtime cancelled in catalog cannot be booked, and after the movie is deleted in catalog (tombstone)
+  the old showtime still resolves in booking.
+
+Run one of them with `mvn verify -Dtest=BookingCatalogCooperationTest` in `System-Tests`. The first run takes a few
+minutes because the images have to be built.
 
 Static analysis: SonarCloud (organisation `teodoram24`) runs in each service's pipeline with JaCoCo coverage, and
 the pipeline fails if the quality gate is not passed.

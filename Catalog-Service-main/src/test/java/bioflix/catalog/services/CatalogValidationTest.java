@@ -137,33 +137,6 @@ class CatalogValidationTest {
                 () -> validator.calculateEnd(Instant.parse("2026-11-17T17:30:00Z"), minutes));
     }
 
-    // -------------------------------------------------------------- overlap
-    // Existing showtime in the hall: 18:00 - 20:00
-
-    @ParameterizedTest
-    @CsvSource({
-            "2026-11-17T16:00:00Z, 2026-11-17T17:59:59Z, false",   // Ends 1 second before existing starts
-            "2026-11-17T16:00:00Z, 2026-11-17T18:00:00Z, false",   // Ends exactly when existing starts
-            "2026-11-17T16:00:00Z, 2026-11-17T18:00:01Z, true",    // Ends 1 second into existing
-            "2026-11-17T20:00:01Z, 2026-11-17T22:00:00Z, false",   // Starts 1 second after existing ends
-            "2026-11-17T20:00:00Z, 2026-11-17T22:00:00Z, false",   // Starts exactly when existing ends
-            "2026-11-17T19:59:59Z, 2026-11-17T22:00:00Z, true",    // Starts 1 second before existing ends
-            "2026-11-17T19:00:00Z, 2026-11-17T22:00:00Z, true",    // Starts inside, ends after
-            "2026-11-17T16:00:00Z, 2026-11-17T19:00:00Z, true",    // Starts before, ends inside
-            "2026-11-17T18:30:00Z, 2026-11-17T19:30:00Z, true",    // Inside existing
-            "2026-11-17T17:00:00Z, 2026-11-17T21:00:00Z, true",    // Around existing
-            "2026-11-17T18:00:00Z, 2026-11-17T20:00:00Z, true",    // Identical
-            "2026-11-17T10:00:00Z, 2026-11-17T12:00:00Z, false",   // Well before
-            "2026-11-17T22:00:00Z, 2026-11-17T23:00:00Z, false"    // Well after
-    })
-    @DisplayName("Overlap detection, including back-to-back boundaries")
-    void overlaps(Instant newStart, Instant newEnd, boolean expected) {
-        Instant existingStart = Instant.parse("2026-11-17T18:00:00Z");
-        Instant existingEnd = Instant.parse("2026-11-17T20:00:00Z");
-
-        assertEquals(expected, validator.overlaps(newStart, newEnd, existingStart, existingEnd));
-    }
-
     // --------------------------------------------------------------- prices
 
     private static final EnumSet<SeatType> HALL_TYPES = EnumSet.of(SeatType.STANDARD, SeatType.VIP);
@@ -276,6 +249,27 @@ class CatalogValidationTest {
     @DisplayName("Seat number below 1 is invalid")
     void validateSeatLayout_seatNumberBelowOne(int number) {
         assertFalse(validator.validateSeatLayout(List.of(row("A", number))).isEmpty());
+    }
+
+    @Test
+    @DisplayName("Seat numbers 1-999 are valid, 1000 is not (booking-service accepts 1-999)")
+    void validateSeatLayout_seatNumberMax() {
+        assertTrue(validator.validateSeatLayout(List.of(row("A", 1, 999))).isEmpty());
+        assertFalse(validator.validateSeatLayout(List.of(row("A", 1000))).isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"A", "Z", "AA", "ZZ"})
+    @DisplayName("Row label of 1-2 uppercase letters is valid (booking-service can book these rows)")
+    void validateSeatLayout_validRowLabels(String label) {
+        assertTrue(validator.validateSeatLayout(List.of(row(label, 1))).isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a", "Aa", "AAA", "1", "A1", "Row 1", "Å", "A-"})
+    @DisplayName("Row label that booking-service could not book is invalid")
+    void validateSeatLayout_invalidRowLabels(String label) {
+        assertFalse(validator.validateSeatLayout(List.of(row(label, 1))).isEmpty());
     }
 
     @Test

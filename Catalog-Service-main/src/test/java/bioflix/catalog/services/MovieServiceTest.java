@@ -5,6 +5,7 @@ import bioflix.catalog.dto.MovieResponse;
 import bioflix.catalog.entity.AgeRating;
 import bioflix.catalog.entity.Movie;
 import bioflix.catalog.entity.MovieStatus;
+import bioflix.catalog.entity.ShowtimeStatus;
 import bioflix.catalog.exception.BusinessRuleException;
 import bioflix.catalog.exception.ConflictException;
 import bioflix.catalog.exception.NotFoundException;
@@ -17,16 +18,21 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DuplicateKeyException;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -55,25 +61,31 @@ class MovieServiceTest {
                 .ageRating(AgeRating.AGE_15).status(MovieStatus.NOW_SHOWING).build();
     }
 
+    private static Movie deletedMovie(String id, String slug) {
+        Movie m = movie(id, slug);
+        m.setDeletedAt(Instant.parse("2026-11-01T10:00:00Z"));
+        return m;
+    }
+
     // ------------------------------------------------------------------ reads
 
     @Test
-    @DisplayName("list without a status returns all movies")
+    @DisplayName("list without a status returns all movies that are not deleted, newest first")
     void list_noStatus_returnsAll() {
-        when(movies.findAll()).thenReturn(List.of(movie("m1", "a"), movie("m2", "b")));
+        when(movies.findByDeletedAtIsNullOrderByReleaseDateDesc()).thenReturn(List.of(movie("m1", "a"), movie("m2", "b")));
 
         assertEquals(2, service.list(null).size());
-        verify(movies, never()).findByStatusOrderByReleaseDateDesc(any(MovieStatus.class));
+        verify(movies, never()).findByStatusAndDeletedAtIsNullOrderByReleaseDateDesc(any(MovieStatus.class));
     }
 
     @Test
-    @DisplayName("list with a status asks the repository for that status only")
+    @DisplayName("list with a status asks the repository for that status only (deleted movies excluded)")
     void list_withStatus_filters() {
-        when(movies.findByStatusOrderByReleaseDateDesc(MovieStatus.NOW_SHOWING))
+        when(movies.findByStatusAndDeletedAtIsNullOrderByReleaseDateDesc(MovieStatus.NOW_SHOWING))
                 .thenReturn(List.of(movie("m1", "a")));
 
         assertEquals(1, service.list(MovieStatus.NOW_SHOWING).size());
-        verify(movies, never()).findAll();
+        verify(movies, never()).findByDeletedAtIsNullOrderByReleaseDateDesc();
     }
 
     @Test
@@ -82,6 +94,39 @@ class MovieServiceTest {
         when(movies.findById("nope")).thenReturn(Optional.empty());
 
         assertThrows(NotFoundException.class, () -> service.get("nope"));
+    }
+
+    @Test
+    @DisplayName("get of a malformed id is 404 without asking the database or repeating the id")
+    void get_malformedId_notFoundWithoutDatabase() {
+        NotFoundException e = assertThrows(NotFoundException.class, () -> service.get("abc\nINFO fake line"));
+
+        assertEquals("Movie not found", e.getMessage());
+        verify(movies, never()).findById(any());
+    }
+
+    @Test
+    @DisplayName("get of a deleted movie (tombstone) is 404")
+    void get_deleted_notFound() {
+        when(movies.findById("m1")).thenReturn(Optional.of(deletedMovie("m1", "neon-harbor")));
+
+        assertThrows(NotFoundException.class, () -> service.get("m1"));
+    }
+
+    @Test
+    @DisplayName("getBySlug of a deleted movie (tombstone) is 404")
+    void getBySlug_deleted_notFound() {
+        when(movies.findBySlug("neon-harbor")).thenReturn(Optional.of(deletedMovie("m1", "neon-harbor")));
+
+        assertThrows(NotFoundException.class, () -> service.getBySlug("neon-harbor"));
+    }
+
+    @Test
+    @DisplayName("find (used by showtimes and gRPC) still returns a deleted movie, so old showtimes stay valid")
+    void find_deleted_stillReturned() {
+        when(movies.findById("m1")).thenReturn(Optional.of(deletedMovie("m1", "neon-harbor")));
+
+        assertEquals("m1", service.find("m1").getId());
     }
 
     @Test
@@ -118,6 +163,15 @@ class MovieServiceTest {
 
         assertThrows(ConflictException.class, () -> service.create(request("neon-harbor", 120)));
         verify(movies, never()).save(any(Movie.class));
+    }
+
+    @Test
+    @DisplayName("create that loses a race for the same slug (unique index) is a conflict, not a 500")
+    void create_slugTakenAtTheSameMoment_conflict() {
+        when(movies.existsBySlug("neon-harbor")).thenReturn(false);   // free when checked ...
+        when(movies.save(any(Movie.class))).thenThrow(new DuplicateKeyException("slug"));   // ... taken when saved
+
+        assertThrows(ConflictException.class, () -> service.create(request("neon-harbor", 120)));
     }
 
     @Test
@@ -173,11 +227,63 @@ class MovieServiceTest {
     }
 
     @Test
+    @DisplayName("update to a slug that another request takes at the same moment is a conflict, not a 500")
+    void update_slugTakenAtTheSameMoment_conflict() {
+        when(movies.findById("m1")).thenReturn(Optional.of(movie("m1", "old-slug")));
+        when(movies.existsBySlug("neon-harbor")).thenReturn(false);
+        when(movies.save(any(Movie.class))).thenThrow(new DuplicateKeyException("slug"));
+
+        assertThrows(ConflictException.class, () -> service.update("m1", request("neon-harbor", 120)));
+    }
+
+    @Test
+    @DisplayName("changing the duration while the movie has upcoming showtimes is a conflict and nothing is saved")
+    void update_durationWithUpcomingShowtimes_conflict() {
+        when(movies.findById("m1")).thenReturn(Optional.of(movie("m1", "neon-harbor")));   // 120 minutes
+        when(showtimes.existsByMovieIdAndStatusAndStartsAtAfter(eq("m1"), eq(ShowtimeStatus.SCHEDULED), any(Instant.class)))
+                .thenReturn(true);
+
+        assertThrows(ConflictException.class, () -> service.update("m1", request("neon-harbor", 150)));
+        verify(movies, never()).save(any(Movie.class));
+    }
+
+    @Test
+    @DisplayName("changing the duration is fine when the movie has no upcoming showtimes")
+    void update_durationWithoutUpcomingShowtimes_saves() {
+        when(movies.findById("m1")).thenReturn(Optional.of(movie("m1", "neon-harbor")));
+        when(showtimes.existsByMovieIdAndStatusAndStartsAtAfter(eq("m1"), eq(ShowtimeStatus.SCHEDULED), any(Instant.class)))
+                .thenReturn(false);
+        when(movies.save(any(Movie.class))).thenAnswer(i -> i.getArgument(0));
+
+        assertEquals(150, service.update("m1", request("neon-harbor", 150)).durationMinutes());
+    }
+
+    @Test
+    @DisplayName("other changes (same duration) do not even look at the showtimes")
+    void update_sameDuration_noShowtimeCheck() {
+        when(movies.findById("m1")).thenReturn(Optional.of(movie("m1", "neon-harbor")));
+        when(movies.save(any(Movie.class))).thenAnswer(i -> i.getArgument(0));
+
+        service.update("m1", request("neon-harbor", 120));
+
+        verify(showtimes, never()).existsByMovieIdAndStatusAndStartsAtAfter(any(), any(), any());
+    }
+
+    @Test
     @DisplayName("update of an unknown movie is 404")
     void update_unknown_notFound() {
         when(movies.findById("nope")).thenReturn(Optional.empty());
 
         assertThrows(NotFoundException.class, () -> service.update("nope", request("neon-harbor", 120)));
+    }
+
+    @Test
+    @DisplayName("update of a deleted movie is 404 and nothing is saved")
+    void update_deleted_notFound() {
+        when(movies.findById("m1")).thenReturn(Optional.of(deletedMovie("m1", "neon-harbor")));
+
+        assertThrows(NotFoundException.class, () -> service.update("m1", request("neon-harbor", 120)));
+        verify(movies, never()).save(any(Movie.class));
     }
 
     @Test
@@ -189,28 +295,33 @@ class MovieServiceTest {
         verify(movies, never()).save(any(Movie.class));
     }
 
-    // ----------------------------------------------------------------- delete
+    // ----------------------------------------------------------------- delete (tombstone)
 
     @Test
-    @DisplayName("delete of a movie without showtimes removes it")
-    void delete_withoutShowtimes_deletes() {
+    @DisplayName("delete sets a tombstone (deletedAt) and keeps the document instead of removing it")
+    void delete_withoutUpcomingShowtimes_setsTombstone() {
         Movie m = movie("m1", "neon-harbor");
         when(movies.findById("m1")).thenReturn(Optional.of(m));
-        when(showtimes.existsByMovieId("m1")).thenReturn(false);
+        when(showtimes.existsByMovieIdAndStatusAndStartsAtAfter(eq("m1"), eq(ShowtimeStatus.SCHEDULED), any(Instant.class)))
+                .thenReturn(false);
 
         service.delete("m1");
 
-        verify(movies).delete(m);
+        ArgumentCaptor<Movie> saved = ArgumentCaptor.forClass(Movie.class);
+        verify(movies).save(saved.capture());
+        assertNotNull(saved.getValue().getDeletedAt());
+        verify(movies, never()).delete(any(Movie.class));
     }
 
     @Test
-    @DisplayName("delete of a movie that still has showtimes is a conflict and nothing is deleted")
-    void delete_withShowtimes_conflict() {
+    @DisplayName("delete of a movie with an upcoming scheduled showtime is a conflict and nothing is saved")
+    void delete_withUpcomingShowtimes_conflict() {
         when(movies.findById("m1")).thenReturn(Optional.of(movie("m1", "neon-harbor")));
-        when(showtimes.existsByMovieId("m1")).thenReturn(true);
+        when(showtimes.existsByMovieIdAndStatusAndStartsAtAfter(eq("m1"), eq(ShowtimeStatus.SCHEDULED), any(Instant.class)))
+                .thenReturn(true);
 
         assertThrows(ConflictException.class, () -> service.delete("m1"));
-        verify(movies, never()).delete(any(Movie.class));
+        verify(movies, never()).save(any(Movie.class));
     }
 
     @Test
@@ -219,6 +330,23 @@ class MovieServiceTest {
         when(movies.findById("nope")).thenReturn(Optional.empty());
 
         assertThrows(NotFoundException.class, () -> service.delete("nope"));
-        verify(showtimes, never()).existsByMovieId(any());
+        verify(showtimes, never()).existsByMovieIdAndStatusAndStartsAtAfter(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("deleting an already deleted movie is 404 (the tombstone is not changed)")
+    void delete_alreadyDeleted_notFound() {
+        when(movies.findById("m1")).thenReturn(Optional.of(deletedMovie("m1", "neon-harbor")));
+
+        assertThrows(NotFoundException.class, () -> service.delete("m1"));
+        verify(movies, never()).save(any(Movie.class));
+    }
+
+    @Test
+    @DisplayName("the slug of a deleted movie stays reserved: a new movie with it is a conflict")
+    void create_slugOfDeletedMovie_conflict() {
+        when(movies.existsBySlug("neon-harbor")).thenReturn(true);   // the tombstone still holds the slug
+
+        assertThrows(ConflictException.class, () -> service.create(request("neon-harbor", 120)));
     }
 }

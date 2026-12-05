@@ -13,5 +13,8 @@ public interface MovieRepository extends MongoRepository<Movie, String> {
 
     boolean existsBySlug(String slug);
 
-    List<Movie> findByStatusOrderByReleaseDateDesc(MovieStatus status);
+    /** Movies that are not deleted (no tombstone). A missing deletedAt field also counts as null. */
+    List<Movie> findByDeletedAtIsNullOrderByReleaseDateDesc();
+
+    List<Movie> findByStatusAndDeletedAtIsNullOrderByReleaseDateDesc(MovieStatus status);
 }
