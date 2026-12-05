@@ -64,28 +64,35 @@ None. In the architecture diagram Catalog is synchronous only: it publishes no e
 
 ## Logging
 
-Logging uses SLF4J. A filter (`RequestContextFilter`) gives every REST request a `requestId` and, when the gateway sent a valid UUID in `X-User-Id`, a `userId`. Both are added to every log line of that request.
+Logging uses SLF4J. A filter (`RequestContextFilter`) gives every REST request a `correlationId` and, when the gateway sent a valid UUID in `X-User-Id`, a `userId`. Both are added to every log line of that request. The header and the MDC key are the same as in booking- and payment-service, so one id can be searched for across all services in Loki/Grafana.
 
-- `X-Request-Id` from the gateway is reused if it only contains letters, digits, `.`, `_` and `-` (max 64 characters). Otherwise a new UUID is generated. The id is returned in the `X-Request-Id` response header.
+- `X-Correlation-Id` from the caller is reused if it only contains letters, digits, `.`, `_` and `-` (max 64 characters). Otherwise a new UUID is generated. The id is returned in the `X-Correlation-Id` response header.
 - One access line is logged per request (method, path, status, time). `/actuator` calls from the Kubernetes probes are not logged.
 - Admin actions are logged at INFO (movie created, updated, deleted; hall created; showtime created, cancelled).
 - Client errors (4xx) are logged as one WARN line without a stack trace. Unexpected errors are logged with a stack trace.
-- gRPC calls log the result of `GetShowtime` (including `CANCELLED` and `NOT_FOUND`) with their own request id. Failures that become `INTERNAL` are logged with the stack trace.
+- gRPC calls log the result of `GetShowtime` (including `CANCELLED` and `NOT_FOUND`) with their own correlation id (`grpc-...`), because booking-service does not send its correlationId as gRPC metadata yet. Failures that become `INTERNAL` are logged with the stack trace.
 - Header values are only used if they match a strict pattern, so a caller cannot forge log lines.
 
-In Kubernetes the logs are written as JSON, one object per line, with `requestId` and `userId` as separate fields. This is switched on with the environment variable `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs` in the Deployment. Locally the logs stay plain text.
+In Kubernetes the logs are written as JSON, one object per line, with `correlationId` and `userId` as separate fields. This is switched on with the environment variable `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs` in the Deployment. Locally the logs stay plain text.
 
 ```
 kubectl logs deploy/catalog-service
 ```
 
+## Monitoring
+
+Metrics (HTTP, JVM, MongoDB driver, cache) are exposed in Prometheus format on `/actuator/prometheus` (Micrometer). The endpoint is only reachable inside the Docker network / cluster; the gateway has no route to it.
+
+- **docker compose:** the root `docker-compose.yml` starts Prometheus, Loki, Grafana Alloy and Grafana. Prometheus scrapes `catalog-service:8082/actuator/prometheus`, and Alloy sends the container logs to Loki. See the root README.
+- **Kubernetes:** the Deployment has the annotations `prometheus.io/scrape`, `prometheus.io/path` and `prometheus.io/port`, so the Prometheus in `monitoring/kubernetes/` (repo root) finds the pods automatically, also when more pods are added. Alloy collects the JSON logs of the pods and sends them to Loki; in Grafana (http://localhost:30300) use `{service="catalog-service"} | json`.
+
 ## Caching
 
-Movie and hall lookups used by showtimes are cached in memory (Spring Cache with Caffeine): at most 500 entries per cache, removed after 5 minutes. This removes the extra database reads when listing showtimes and in the gRPC call, which then only reads the showtime itself.
+Movie and hall lookups used by showtimes are cached in memory (Spring Cache with Caffeine): at most 500 entries per cache, removed after 60 seconds (`CATALOG_CACHE_TTL`). This removes the extra database reads when listing showtimes and in the gRPC call, which then only reads the showtime itself.
 
 - Movies are removed from the cache when they are updated or deleted. Halls cannot be changed after creation.
 - Showtimes are **not** cached, so a cancelled showtime is visible to booking-service immediately.
-- Each pod has its own cache. With several pods, another pod can show an old movie for up to 5 minutes after an update.
+- Each pod has its own cache. With several pods (see the HPA below), another pod can show an old movie for up to 60 seconds after an update. That is accepted on purpose (eventual consistency): movie details rarely change, and a shared cache such as Redis would add another component and a network hop to every lookup. The TTL is kept short to limit the window.
 
 ## Migrations
 
@@ -109,7 +116,7 @@ mvn test
 | `CatalogValidationTest` | unit test of the validation rules (slug, duration, overlap, prices, seat layout) |
 | `MovieServiceTest`, `HallServiceTest`, `ShowtimeServiceTest` | unit tests of the services with mocked repositories: error cases (404, 409, 422), the overlap check, price check, cancel, and the tombstone (a cancelled showtime is still readable) |
 | `CatalogMapperTest` | unit test of the mapping between requests, entities and responses |
-| `RequestContextFilterTest` | unit test of the request id and user id handling in the log context |
+| `RequestContextFilterTest` | unit test of the correlation id and user id handling in the log context |
 | `CachingTest` | checks that movie and hall lookups are cached and that update and delete evict a movie |
 | `AdminAccessTest` | security test (`@WebMvcTest`): 401/403 on admin endpoints, public read endpoints |
 | `ApiVersionTest` | `/api/v1/...` works, paths without the prefix return 404 |
@@ -131,7 +138,7 @@ GitHub Actions: `.github/workflows/catalog-service.yml` (runs on changes in `Cat
 
 Manifests are in `kubernetes/`:
 
-- `catalog-service/` – Deployment (image from Docker Hub, health probes, `SPRING_MONGODB_URI`, `LOGGING_STRUCTURED_FORMAT_CONSOLE`) and ClusterIP Service (8082 and 9090)
+- `catalog-service/` – Deployment (2 pods, image from Docker Hub, health probes, `SPRING_MONGODB_URI`, `LOGGING_STRUCTURED_FORMAT_CONSOLE`, Prometheus annotations), ClusterIP Service (8082 and 9090) and HorizontalPodAutoscaler (2–5 pods at 70 % CPU, needs metrics-server – see the root README)
 - `mongo/` – MongoDB 7.0 with a PersistentVolumeClaim and the Service `catalog-mongo`
 
 ```
@@ -145,3 +152,5 @@ kubectl rollout restart deployment/catalog-service
 ```
 
 Inside the cluster the gateway calls `catalog-service:8082` and booking-service calls `catalog-service:9090`.
+
+**Scaling and gRPC:** gRPC keeps one long-lived HTTP/2 connection, and a ClusterIP Service balances connections, not requests. So each booking pod keeps talking to the same catalog pod, and extra catalog pods mainly take REST traffic from the gateway. Spreading the gRPC calls would need client-side load balancing in booking-service (a headless Service and a `dns:///` target with the `round_robin` policy) or a service mesh.
