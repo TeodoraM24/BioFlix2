@@ -1,0 +1,12 @@
+# Dashboards Grafana loads at startup (docker compose setup). Every *.json file in this folder becomes a dashboard
+# in the folder "BioFlix". Kubernetes: the same JSON is in monitoring/kubernetes/grafana-dashboards.yaml.
+apiVersion: 1
+
+providers:
+  - name: bioflix
+    folder: BioFlix
+    type: file
+    disableDeletion: false
+    allowUiUpdates: true
+    options:
+      path: /etc/grafana/provisioning/dashboards

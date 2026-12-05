@@ -60,15 +60,22 @@ in that folder). Otherwise two RabbitMQs run, and events do not reach every serv
 
 | Tool | What it does |
 |---|---|
-| **Prometheus** | Scrapes `/actuator/prometheus` (Micrometer) of all 7 services every 15 seconds |
+| **Prometheus** | Scrapes `/actuator/prometheus` (Micrometer) of all 7 services every 15 seconds, and RabbitMQ (`rabbitmq:15692`) |
 | **Grafana Alloy** | Reads the logs of every container in the compose project through the Docker socket and sends them to Loki |
 | **Loki** | Stores the logs |
-| **Grafana** | Shows metrics and logs. Prometheus and Loki are added as data sources automatically |
+| **Grafana** | Shows metrics and logs. Prometheus and Loki are added as data sources automatically, and the dashboard **BioFlix – RabbitMQ** (folder *BioFlix*) is loaded from `monitoring/grafana/provisioning/dashboards/` |
 
 Metrics and logs both carry the label `service` (e.g. `catalog-service`), so they can be matched.
 
 **Check that every service is scraped:** open http://localhost:9091 → *Status → Target health*. All 7 services
 should be `UP`. `connection refused` right after startup only means the service has not finished starting yet.
+The jobs `rabbitmq` and `rabbitmq-queues` should be `UP` too.
+
+**RabbitMQ dashboard:** Grafana → *Dashboards* → *BioFlix* → **BioFlix – RabbitMQ**. It shows messages waiting and
+being processed per queue, the dead-letter queues (should always be 0), consumers per queue, messages per second
+(published → routed → delivered → acknowledged), the services' outboxes (`bioflix_outbox_pending`) and bookings /
+payments per status. The data comes from RabbitMQ's built-in `rabbitmq_prometheus` plugin (port 15692, on by
+default in the image): `/metrics` for broker totals and `/metrics/detailed` for one series per queue.
 
 **Search the logs in Grafana:**
 
@@ -142,8 +149,31 @@ Like catalog-service, each service's pipeline pushes its image to the owner's ow
 `DOCKERHUB_USERNAME_<NAME>` / `DOCKERHUB_TOKEN_<NAME>`), and the Deployment pulls `<account>/<service>:latest` from
 there. Each service's README describes `kubectl apply -R -f kubernetes` and `kubectl rollout restart`.
 
-**Not yet decided in the group:** where the shared infrastructure (RabbitMQ, Mailpit) lives, and a deploy script
-that starts the whole system locally. The monitoring stack is in `monitoring/kubernetes/` (see below).
+**Shared infrastructure** (RabbitMQ and Mailpit) is in `infrastructure/kubernetes/` and must be applied **before** the
+services, otherwise the services that use RabbitMQ cannot connect. The monitoring stack is in `monitoring/kubernetes/`
+(see below). **Not yet decided in the group:** a deploy script that starts the whole system locally.
+
+```bash
+kubectl apply -f infrastructure/kubernetes/
+kubectl get pods -l app=bioflix           # rabbitmq-0 and mailpit-... should be Running (RabbitMQ needs ~30 s)
+```
+
+| What | Where |
+|---|---|
+| RabbitMQ (AMQP) | `rabbitmq:5672` inside the cluster (`rabbitmq.default.svc.cluster.local:5672` from other namespaces, e.g. KEDA) |
+| RabbitMQ management UI | http://localhost:31672 (guest / guest) |
+| Mailpit (SMTP) | `mailpit:1025` inside the cluster |
+| Mailpit web UI | http://localhost:30825 |
+
+- **RabbitMQ is a StatefulSet** with a 1 Gi PersistentVolumeClaim, not a Deployment: RabbitMQ stores its data under
+  its node name (`rabbit@<hostname>`), and a StatefulSet keeps both the hostname (`rabbitmq-0`) and the volume when the
+  pod is replaced. Durable queues and persistent messages – e.g. events the outboxes have already handed over –
+  survive a restart. The Service is called `rabbitmq` because every service uses `RABBITMQ_HOST=rabbitmq`.
+- **Trade-offs of the local setup:** one RabbitMQ node with the default `guest` user, and Mailpit instead of a real mail
+  provider. A production cluster would run 3 RabbitMQ nodes with quorum queues (or a managed broker such as Amazon MQ /
+  CloudAMQP), keep the credentials in a Secret, and send e-mails through Postmark / SES.
+- Remove it again with `kubectl delete -f infrastructure/kubernetes/` (the RabbitMQ volume is kept; delete it with
+  `kubectl delete pvc data-rabbitmq-0`).
 
 All services except the gateway are `ClusterIP`, so they can only be reached inside the cluster. Only the gateway
 sets `X-User-Id` / `X-User-Role`.
@@ -180,6 +210,9 @@ kubectl get pods -n monitoring        # prometheus, loki, alloy and grafana shou
   inside the cluster – the gateway has no route to it) and its pods have the annotations `prometheus.io/scrape`,
   `prometheus.io/path` and `prometheus.io/port`. Prometheus keeps only those pods, so new pods – for example from an
   HPA scaling up – are scraped automatically. Each target gets the labels `service`, `namespace` and `pod`.
+  RabbitMQ is scraped through its Service (`rabbitmq.default.svc:15692`, jobs `rabbitmq` and `rabbitmq-queues`),
+  because it needs two metric paths. The dashboard **BioFlix – RabbitMQ** is in `grafana-dashboards.yaml`.
+  After changing the Prometheus config: `kubectl rollout restart deployment/prometheus -n monitoring`.
 - **Logs:** Alloy reads the logs of every pod through the Kubernetes API and sends them to Loki, with the labels
   `service`, `namespace`, `pod` and `container`. Pods in `kube-system`, `keda` and `monitoring` are skipped.
   The services log JSON in Kubernetes (`LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`), so in Grafana the fields can be

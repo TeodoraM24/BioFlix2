@@ -68,6 +68,25 @@ data:
           - source_labels: [__meta_kubernetes_pod_name]
             target_label: pod
 
+      # RabbitMQ (plugin rabbitmq_prometheus, on by default in the image; see infrastructure/kubernetes/rabbitmq.yaml). Two jobs on the same port:
+      #  - /metrics: totals for the whole broker (messages published/delivered/acked, connections, memory)
+      #  - /metrics/detailed: one series per queue (ready, unacked, consumers) - needed to see each dead-letter queue
+      - job_name: rabbitmq
+        metrics_path: /metrics
+        static_configs:
+          - targets: [rabbitmq.default.svc:15692]
+            labels:
+              service: rabbitmq
+
+      - job_name: rabbitmq-queues
+        metrics_path: /metrics/detailed
+        params:
+          family: [queue_coarse_metrics, queue_consumer_count]
+        static_configs:
+          - targets: [rabbitmq.default.svc:15692]
+            labels:
+              service: rabbitmq
+
       - job_name: prometheus
         static_configs:
           - targets: [localhost:9090]

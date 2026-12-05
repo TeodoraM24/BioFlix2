@@ -1,0 +1,85 @@
+# Mailpit – catches every e-mail the system sends (same as in docker compose). Development only; production would use
+# a real mail provider (Postmark / SES) instead.
+#
+#   SMTP inside the cluster:  mailpit:1025   (notification-service and Email-Function use MAIL_HOST=mailpit)
+#   Web UI:                   http://localhost:30825
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mailpit
+  labels:
+    app: bioflix
+    service: mailpit
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      service: mailpit
+  template:
+    metadata:
+      labels:
+        app: bioflix
+        service: mailpit
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: mailpit
+          image: axllent/mailpit:latest   # same image as docker compose
+          env:
+            # The senders may log in with a user/password from their Secret – Mailpit accepts any login (no TLS locally)
+            - name: MP_SMTP_AUTH_ACCEPT_ANY
+              value: "1"
+            - name: MP_SMTP_AUTH_ALLOW_INSECURE
+              value: "1"
+          ports:
+            - name: smtp
+              containerPort: 1025
+            - name: http
+              containerPort: 8025
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8025
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mailpit
+  labels:
+    app: bioflix
+    service: mailpit
+spec:
+  type: ClusterIP
+  selector:
+    service: mailpit
+  ports:
+    - name: smtp
+      port: 1025
+      targetPort: 1025
+    - name: http
+      port: 8025
+      targetPort: 8025
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mailpit-ui
+  labels:
+    app: bioflix
+    service: mailpit
+spec:
+  type: NodePort
+  selector:
+    service: mailpit
+  ports:
+    - name: http
+      port: 8025
+      targetPort: 8025
+      nodePort: 30825   # http://localhost:30825 on Docker Desktop

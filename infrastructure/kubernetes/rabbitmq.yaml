@@ -1,0 +1,135 @@
+# RabbitMQ – the shared message broker for the local Kubernetes cluster (Docker Desktop).
+# Same broker as in docker compose: every service publishes to / consumes from the topic exchange cinema.events.
+#
+#   Apply (before the services):  kubectl apply -f infrastructure/kubernetes/
+#   AMQP inside the cluster:      rabbitmq:5672   (rabbitmq.default.svc.cluster.local:5672 from other namespaces, e.g. KEDA)
+#   Management UI:                http://localhost:31672   (guest / guest)
+#   Prometheus metrics:           rabbitmq:15692/metrics  (plugin rabbitmq_prometheus, enabled by default in the image)
+#
+# The Service MUST be called "rabbitmq": the services use RABBITMQ_HOST=rabbitmq, and Email-Function's KEDA trigger
+# uses rabbitmq.default.svc.cluster.local. Because of that name, every Deployment that uses RabbitMQ needs
+# enableServiceLinks: false (see the root README).
+#
+# StatefulSet, not Deployment: RabbitMQ stores its data under its node name (rabbit@<hostname>). A StatefulSet keeps
+# the hostname (rabbitmq-0) and the volume when the pod is replaced, so durable queues and persistent messages –
+# e.g. events the outboxes already handed over – survive a restart.
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq-headless
+  labels:
+    app: bioflix
+    service: rabbitmq
+spec:
+  clusterIP: None          # gives the pod the stable DNS name rabbitmq-0.rabbitmq-headless
+  selector:
+    service: rabbitmq
+  ports:
+    - name: amqp
+      port: 5672
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: rabbitmq
+  labels:
+    app: bioflix
+    service: rabbitmq
+spec:
+  serviceName: rabbitmq-headless
+  replicas: 1                # one node is enough locally; a production cluster would run 3 with quorum queues
+  selector:
+    matchLabels:
+      service: rabbitmq
+  template:
+    metadata:
+      labels:
+        app: bioflix
+        service: rabbitmq
+    spec:
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60   # time to flush messages to disk on shutdown
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:4-management-alpine   # same image as docker compose
+          ports:
+            - name: amqp
+              containerPort: 5672
+            - name: management
+              containerPort: 15672
+            - name: prometheus
+              containerPort: 15692
+          # Local cluster: the image's default user guest/guest (allowed over the network in the official image),
+          # which is also the services' default. A real deployment would put RABBITMQ_DEFAULT_USER/PASS in a Secret.
+          startupProbe:
+            exec:
+              command: ["rabbitmq-diagnostics", "-q", "ping"]
+            periodSeconds: 5
+            timeoutSeconds: 10
+            failureThreshold: 36       # up to 3 minutes to start
+          readinessProbe:
+            exec:
+              command: ["rabbitmq-diagnostics", "-q", "ping"]
+            periodSeconds: 10
+            timeoutSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["rabbitmq-diagnostics", "-q", "ping"]
+            periodSeconds: 30
+            timeoutSeconds: 15
+            failureThreshold: 4
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/rabbitmq
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 1Gi
+---
+# What the services connect to (AMQP) and what Prometheus scrapes (15692). ClusterIP: only inside the cluster.
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq
+  labels:
+    app: bioflix
+    service: rabbitmq
+spec:
+  type: ClusterIP
+  selector:
+    service: rabbitmq
+  ports:
+    - name: amqp
+      port: 5672
+      targetPort: 5672
+    - name: prometheus
+      port: 15692
+      targetPort: 15692
+---
+# Management UI from your own machine (development only).
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq-management
+  labels:
+    app: bioflix
+    service: rabbitmq
+spec:
+  type: NodePort
+  selector:
+    service: rabbitmq
+  ports:
+    - name: management
+      port: 15672
+      targetPort: 15672
+      nodePort: 31672   # http://localhost:31672 on Docker Desktop
