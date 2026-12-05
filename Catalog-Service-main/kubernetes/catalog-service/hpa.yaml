@@ -1,0 +1,33 @@
+# More pods when CPU goes above 70 % of the request (needs metrics-server in the cluster).
+# Catalog is the most read-heavy service (movies, showtimes, seat maps and the gRPC call from booking-service).
+#
+# Things to know when it scales:
+# - Each pod has its own in-memory cache. After a movie update another pod can return the old movie until its
+#   cache entry expires (spring.cache TTL, 60 s by default).
+# - booking-service calls catalog over gRPC, which keeps one long-lived HTTP/2 connection. The ClusterIP Service
+#   balances connections, not requests, so a booking pod keeps using the same catalog pod. REST traffic from the
+#   gateway is spread over all pods.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: catalog-service
+  labels:
+    app: bioflix
+    service: catalog-service
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: catalog-service
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300

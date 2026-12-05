@@ -1,0 +1,44 @@
+# Only the pods that need catalog-service may reach it. Catalog trusts the X-User-Id / X-User-Role headers
+# (set by the gateway after it has checked the token), so without this policy any pod in the cluster could call
+# catalog directly as "ADMIN". gRPC on 9090 has no authentication of its own either.
+#
+#   8082 (REST + /actuator)  <- gateway-service, and Prometheus (namespace monitoring) for /actuator/prometheus
+#   9090 (gRPC)              <- booking-service
+#
+# Kubernetes' own health probes come from the node and are not blocked by the common network plugins.
+# NB: Docker Desktop's default network does not enforce NetworkPolicies – the policy documents the intended
+# access and takes effect in a cluster with a policy-aware network plugin (Calico, Cilium, cloud providers).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: catalog-service
+  labels:
+    app: bioflix
+    service: catalog-service
+spec:
+  podSelector:
+    matchLabels:
+      service: catalog-service
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              service: gateway-service
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              service: prometheus
+      ports:
+        - protocol: TCP
+          port: 8082
+    - from:
+        - podSelector:
+            matchLabels:
+              service: booking-service
+      ports:
+        - protocol: TCP
+          port: 9090
