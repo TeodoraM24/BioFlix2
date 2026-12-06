@@ -21,6 +21,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class HallService {
 
+    private static final String HALL = "Hall";
+
     private final HallRepository halls;
     private final CatalogMapper mapper;
     private final CatalogValidation validation;
@@ -30,8 +32,9 @@ public class HallService {
         return result.stream().map(mapper::toResponse).toList();
     }
 
+    /** Public read: straight from the database (see load). */
     public HallResponse get(String id) {
-        return mapper.toResponse(find(id));
+        return mapper.toResponse(load(id));
     }
 
     public HallResponse create(HallRequest request) {
@@ -58,9 +61,17 @@ public class HallService {
         return new ConflictException("Hall " + request.name() + " already exists in " + request.cinemaName());
     }
 
-    /** Halls cannot be changed once created, so this is cached without any eviction. */
+    /**
+     * Cached lookup for the other services (ShowtimeService, so also the gRPC call). Halls cannot be changed once
+     * created, so this is cached without any eviction. Only calls from other beans go through Spring's cache proxy,
+     * which is why get() above uses load() and never calls this method itself.
+     */
     @Cacheable(cacheNames = "halls", key = "#id")
     public Hall find(String id) {
-        return halls.findById(Ids.require(id, "Hall")).orElseThrow(() -> new NotFoundException("Hall", id));
+        return load(id);
+    }
+
+    private Hall load(String id) {
+        return halls.findById(Ids.require(id, HALL)).orElseThrow(() -> new NotFoundException(HALL, id));
     }
 }

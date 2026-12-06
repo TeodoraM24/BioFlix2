@@ -6,8 +6,8 @@ import bioflix.catalog.entity.Movie;
 import bioflix.catalog.entity.MovieStatus;
 import bioflix.catalog.entity.Showtime;
 import bioflix.catalog.entity.ShowtimeStatus;
-import bioflix.catalog.migration.V002_SeedDemoData;
-import bioflix.catalog.migration.V003_UniqueHallNamePerCinema;
+import bioflix.catalog.migration.V002SeedDemoData;
+import bioflix.catalog.migration.V003UniqueHallNamePerCinema;
 import bioflix.catalog.repository.HallRepository;
 import bioflix.catalog.repository.MovieRepository;
 import bioflix.catalog.repository.ShowtimeRepository;
@@ -35,6 +35,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
@@ -78,7 +79,7 @@ class CatalogMongoTest {
     private Movie movie(String slug) {
         return Movie.builder().title("T").slug(slug).durationMinutes(100)
                 .ageRating(AgeRating.A).genres(List.of("Drama"))
-                .releaseDate(LocalDate.now()).status(MovieStatus.NOW_SHOWING).build();
+                .releaseDate(LocalDate.now(ZoneOffset.UTC)).status(MovieStatus.NOW_SHOWING).build();
     }
 
     @Test
@@ -94,7 +95,8 @@ class CatalogMongoTest {
     void slugIsUnique() {
         movies.save(movie("neon-harbor"));
 
-        assertThrows(DuplicateKeyException.class, () -> movies.save(movie("neon-harbor")));
+        Movie duplicate = movie("neon-harbor");
+        assertThrows(DuplicateKeyException.class, () -> movies.save(duplicate));
     }
 
     @Test
@@ -103,7 +105,8 @@ class CatalogMongoTest {
         String name = "Sal " + UUID.randomUUID();
         halls.save(hall(name, "Bioflix Nørreport"));
 
-        assertThrows(DuplicateKeyException.class, () -> halls.save(hall(name, "Bioflix Nørreport")));
+        Hall duplicate = hall(name, "Bioflix Nørreport");
+        assertThrows(DuplicateKeyException.class, () -> halls.save(duplicate));
         assertEquals(true, halls.existsByCinema_NameAndName("Bioflix Nørreport", name));
         halls.save(hall(name, "Bioflix Aarhus"));   // same name, other cinema: allowed
     }
@@ -250,7 +253,7 @@ class CatalogMongoTest {
     @DisplayName("Seed migration (switch on): inserts the demo data once, skips a database with data, rollback removes it")
     void seedInsertsDemoDataAndRollbackRemovesIt() {
         halls.deleteAll();   // the seed only runs on an empty catalog (movies and showtimes are removed by clean())
-        V002_SeedDemoData seed = new V002_SeedDemoData();
+        V002SeedDemoData seed = new V002SeedDemoData();
         MockEnvironment seedOn = new MockEnvironment().withProperty("app.seed-data", "true");
         Instant now = Instant.now();
 
@@ -277,7 +280,7 @@ class CatalogMongoTest {
     void seedSwitchedOffInsertsNothing() {
         halls.deleteAll();
 
-        new V002_SeedDemoData().execute(mongoTemplate, new MockEnvironment().withProperty("app.seed-data", "false"));
+        new V002SeedDemoData().execute(mongoTemplate, new MockEnvironment().withProperty("app.seed-data", "false"));
 
         assertEquals(0, movies.count());
         assertEquals(0, halls.count());
@@ -286,7 +289,7 @@ class CatalogMongoTest {
     @Test
     @DisplayName("Migration V003: skips the unique index while duplicates exist, creates it without them, rollback drops it")
     void uniqueHallIndexMigration() {
-        V003_UniqueHallNamePerCinema migration = new V003_UniqueHallNamePerCinema();
+        V003UniqueHallNamePerCinema migration = new V003UniqueHallNamePerCinema();
         String name = "Dup " + UUID.randomUUID();
         try {
             migration.rollback(mongoTemplate);                         // start without the index

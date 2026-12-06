@@ -22,7 +22,12 @@ public class CatalogValidation {
     public static final int AD_MINUTES = 25;
     /** booking-service accepts seat numbers 1-999, so a hall may not have higher ones. */
     public static final int SEAT_NUMBER_MAX = 999;
-    private static final Pattern SLUG = Pattern.compile("^[a-z0-9]+(-[a-z0-9]+)*$");
+    /**
+     * Lowercase letters and digits, parts joined by single hyphens ("neon-harbor"). Possessive quantifiers (++, *+)
+     * never backtrack, so a very long input cannot make the regex engine recurse into a StackOverflowError.
+     * The result is the same as with greedy ones, because [a-z0-9] can never match the "-" that ends a part.
+     */
+    private static final Pattern SLUG = Pattern.compile("^[a-z0-9]++(?:-[a-z0-9]++)*+$");
     /**
      * Row labels are 1-2 uppercase letters (A-Z, AA-ZZ). booking-service only accepts seats in rows like that
      * (it upper-cases the customer's input and looks the label up in catalog's seat map), so any other label
@@ -82,31 +87,41 @@ public class CatalogValidation {
         }
         Set<String> labels = new HashSet<>();
         for (Hall.SeatRow row : rows) {
-            String label = row.getLabel();
-            if (label == null || label.isBlank()) {
-                errors.add("Row label is required");
-                continue;
-            }
-            if (!ROW_LABEL.matcher(label).matches()) {
-                errors.add("Row label must be 1-2 uppercase letters (A-Z, AA-ZZ): " + label);
-            }
-            if (!labels.add(label)) {
-                errors.add("Duplicate row label: " + label);
-            }
-            if (row.getSeats() == null || row.getSeats().isEmpty()) {
-                errors.add("Row " + label + " needs at least one seat");
-                continue;
-            }
-            Set<Integer> numbers = new HashSet<>();
-            for (Hall.Seat seat : row.getSeats()) {
-                if (seat.getNumber() < 1 || seat.getNumber() > SEAT_NUMBER_MAX) {
-                    errors.add("Seat number must be between 1 and " + SEAT_NUMBER_MAX + " in row " + label);
-                } else if (!numbers.add(seat.getNumber())) {
-                    errors.add("Duplicate seat " + label + seat.getNumber());
-                }
-            }
+            validateRow(row, labels, errors);
         }
         return errors;
+    }
+
+    /** One row: its label (present, A-ZZ, not used twice), then its seats. Adds every problem to errors. */
+    private void validateRow(Hall.SeatRow row, Set<String> labels, List<String> errors) {
+        String label = row.getLabel();
+        if (label == null || label.isBlank()) {
+            errors.add("Row label is required");
+            return;
+        }
+        if (!ROW_LABEL.matcher(label).matches()) {
+            errors.add("Row label must be 1-2 uppercase letters (A-Z, AA-ZZ): " + label);
+        }
+        if (!labels.add(label)) {
+            errors.add("Duplicate row label: " + label);
+        }
+        validateSeats(label, row.getSeats(), errors);
+    }
+
+    /** The seats of one row: at least one, numbers 1-999, no number twice. Adds every problem to errors. */
+    private void validateSeats(String label, List<Hall.Seat> seats, List<String> errors) {
+        if (seats == null || seats.isEmpty()) {
+            errors.add("Row " + label + " needs at least one seat");
+            return;
+        }
+        Set<Integer> numbers = new HashSet<>();
+        for (Hall.Seat seat : seats) {
+            if (seat.getNumber() < 1 || seat.getNumber() > SEAT_NUMBER_MAX) {
+                errors.add("Seat number must be between 1 and " + SEAT_NUMBER_MAX + " in row " + label);
+            } else if (!numbers.add(seat.getNumber())) {
+                errors.add("Duplicate seat " + label + seat.getNumber());
+            }
+        }
     }
 
     /** End = start + movie duration + ads. */

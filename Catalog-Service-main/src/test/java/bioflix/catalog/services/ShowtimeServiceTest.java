@@ -120,7 +120,8 @@ class ShowtimeServiceTest {
         deleted.setDeletedAt(Instant.now().minus(Duration.ofDays(1)));
         when(movies.findById("m1")).thenReturn(Optional.of(deleted));
 
-        assertThrows(NotFoundException.class, () -> service.create(request(ALL_PRICES)));
+        ShowtimeRequest body = request(ALL_PRICES);
+        assertThrows(NotFoundException.class, () -> service.create(body));
         verify(showtimes, never()).save(any(Showtime.class));
     }
 
@@ -154,7 +155,8 @@ class ShowtimeServiceTest {
         when(showtimes.findOverlapping("h1", start, expectedEnd))
                 .thenReturn(List.of(existing(ShowtimeStatus.SCHEDULED)));
 
-        assertThrows(ConflictException.class, () -> service.create(request(ALL_PRICES)));
+        ShowtimeRequest body = request(ALL_PRICES);
+        assertThrows(ConflictException.class, () -> service.create(body));
         verify(showtimes, never()).save(any(Showtime.class));
     }
 
@@ -164,8 +166,8 @@ class ShowtimeServiceTest {
         when(movies.findById("m1")).thenReturn(Optional.of(movie()));
         when(halls.findById("h1")).thenReturn(Optional.of(hall()));
 
-        assertThrows(BusinessRuleException.class,
-                () -> service.create(request(Map.of(SeatType.STANDARD, 13500))));
+        ShowtimeRequest body = request(Map.of(SeatType.STANDARD, 13500));
+        assertThrows(BusinessRuleException.class, () -> service.create(body));
         verify(showtimes, never()).findOverlapping(any(), any(), any());
         verify(showtimes, never()).save(any(Showtime.class));
     }
@@ -175,7 +177,8 @@ class ShowtimeServiceTest {
     void create_unknownMovie_notFound() {
         when(movies.findById("m1")).thenReturn(Optional.empty());
 
-        assertThrows(NotFoundException.class, () -> service.create(request(ALL_PRICES)));
+        ShowtimeRequest body = request(ALL_PRICES);
+        assertThrows(NotFoundException.class, () -> service.create(body));
         verifyNoInteractions(showtimes);
     }
 
@@ -185,7 +188,8 @@ class ShowtimeServiceTest {
         when(movies.findById("m1")).thenReturn(Optional.of(movie()));
         when(halls.findById("h1")).thenReturn(Optional.empty());
 
-        assertThrows(NotFoundException.class, () -> service.create(request(ALL_PRICES)));
+        ShowtimeRequest body = request(ALL_PRICES);
+        assertThrows(NotFoundException.class, () -> service.create(body));
         verifyNoInteractions(showtimes);
     }
 

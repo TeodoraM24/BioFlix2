@@ -30,7 +30,7 @@ import java.util.Map;
 /** Demo data: 3 movies, 2 halls and 12 showtimes. Only inserted if the catalog is empty. */
 @Slf4j
 @ChangeUnit(id = "seed-demo-data", order = "002", author = "teodora")
-public class V002_SeedDemoData {
+public class V002SeedDemoData {
 
     private static final int BUFFER_MINUTES = 25;
     private static final Map<SeatType, Integer> PRICES = Map.of(
@@ -50,7 +50,7 @@ public class V002_SeedDemoData {
      */
     @Execution
     public void execute(MongoTemplate mongo, Environment environment) {
-        if (!environment.getProperty(SEED_PROPERTY, Boolean.class, true)) {
+        if (Boolean.FALSE.equals(environment.getProperty(SEED_PROPERTY, Boolean.class, true))) {
             log.info("Seed skipped: {} is false", SEED_PROPERTY);
             return;
         }
@@ -104,7 +104,7 @@ public class V002_SeedDemoData {
                 .ageRating(rating)
                 .genres(genres)
                 .originalLanguage("en")
-                .releaseDate(LocalDate.now())
+                .releaseDate(LocalDate.now(ZoneOffset.UTC))   // UTC like the showtimes, not the machine's zone
                 .status(status)
                 .build();
     }

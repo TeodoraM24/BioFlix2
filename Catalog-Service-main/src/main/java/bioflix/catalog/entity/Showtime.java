@@ -7,7 +7,6 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.index.CompoundIndex;
-import org.springframework.data.mongodb.core.index.CompoundIndexes;
 import org.springframework.data.mongodb.core.mapping.Document;
 import org.springframework.data.mongodb.core.mapping.Field;
 import org.springframework.data.mongodb.core.mapping.FieldType;
@@ -16,10 +15,8 @@ import java.time.Instant;
 import java.util.Map;
 
 @Document(collection = "showtimes")
-@CompoundIndexes({
-        @CompoundIndex(name = "movie_start", def = "{'movieId': 1, 'startsAt': 1}"),
-        @CompoundIndex(name = "hall_start", def = "{'hallId': 1, 'startsAt': 1}")
-})
+@CompoundIndex(name = "movie_start", def = "{'movieId': 1, 'startsAt': 1}")
+@CompoundIndex(name = "hall_start", def = "{'hallId': 1, 'startsAt': 1}")
 @Getter
 @Setter
 @Builder

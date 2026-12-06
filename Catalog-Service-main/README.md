@@ -250,9 +250,9 @@ Database changes are managed by **Mongock** (package `bioflix.catalog.migration`
 
 | Order | Class | Content |
 |---|---|---|
-| 001 | `V001_CreateIndexes` | unique index on `movies.slug`, plus `status_release`, `movie_start` and `hall_start`. Skips indexes that already exist. |
-| 002 | `V002_SeedDemoData` | demo data (3 movies, 2 halls, showtimes for the next 3 days). Only inserted if the catalog is empty **and** `app.seed-data` is `true` (default; env `APP_SEED_DATA`). Set it to `false` for a catalog without demo data. Mongock records the migration as done even when it is skipped, so switching it on later needs an empty database. |
-| 003 | `V003_UniqueHallNamePerCinema` | unique index `cinema_hall_name` on `halls (cinema.name, name)`: a hall name is unique within a cinema. Skipped with a warning if the database already has duplicates. |
+| 001 | `V001CreateIndexes` | unique index on `movies.slug`, plus `status_release`, `movie_start` and `hall_start`. Skips indexes that already exist. |
+| 002 | `V002SeedDemoData` | demo data (3 movies, 2 halls, showtimes for the next 3 days). Only inserted if the catalog is empty **and** `app.seed-data` is `true` (default; env `APP_SEED_DATA`). Set it to `false` for a catalog without demo data. Mongock records the migration as done even when it is skipped, so switching it on later needs an empty database. |
+| 003 | `V003UniqueHallNamePerCinema` | unique index `cinema_hall_name` on `halls (cinema.name, name)`: a hall name is unique within a cinema. Skipped with a warning if the database already has duplicates. |
 
 A new change is added as a new class with the next order (`V004_...`) annotated with `@ChangeUnit`. Migrations that have already run are never edited.
 

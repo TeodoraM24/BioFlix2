@@ -27,6 +27,9 @@ import java.util.List;
 @RequiredArgsConstructor
 public class MovieService {
 
+    /** Name used in "Movie not found" errors. */
+    private static final String MOVIE = "Movie";
+
     private final MovieRepository movies;
     private final CatalogMapper mapper;
     private final CatalogValidation validation;
@@ -44,10 +47,10 @@ public class MovieService {
     }
 
     public MovieResponse getBySlug(String slug) {
-        return movies.findBySlug(Ids.require(slug, "Movie"))
+        return movies.findBySlug(Ids.require(slug, MOVIE))
                 .filter(m -> !m.isDeleted())
                 .map(mapper::toResponse)
-                .orElseThrow(() -> new NotFoundException("Movie", slug));
+                .orElseThrow(() -> new NotFoundException(MOVIE, slug));
     }
 
     public MovieResponse create(MovieRequest request) {
@@ -104,14 +107,14 @@ public class MovieService {
      */
     @Cacheable(cacheNames = "movies", key = "#id")
     public Movie find(String id) {
-        return movies.findById(Ids.require(id, "Movie")).orElseThrow(() -> new NotFoundException("Movie", id));
+        return movies.findById(Ids.require(id, MOVIE)).orElseThrow(() -> new NotFoundException(MOVIE, id));
     }
 
     /** Like find, but a deleted movie (tombstone) counts as not found. Used by the public movie API. */
     public Movie findActive(String id) {
-        return movies.findById(Ids.require(id, "Movie"))
+        return movies.findById(Ids.require(id, MOVIE))
                 .filter(m -> !m.isDeleted())
-                .orElseThrow(() -> new NotFoundException("Movie", id));
+                .orElseThrow(() -> new NotFoundException(MOVIE, id));
     }
 
     /**

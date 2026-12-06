@@ -16,6 +16,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -58,6 +59,16 @@ class CatalogValidationTest {
     @DisplayName("Slug of 81 chars is invalid")
     void validateSlug_aboveUpperBoundaryInvalid() {
         assertFalse(validator.validateSlug("a".repeat(81)).isEmpty());
+    }
+
+    @Test
+    @DisplayName("A huge slug of many hyphen parts is rejected without a StackOverflowError in the regex")
+    void validateSlug_hugeInput_noStackOverflow() {
+        String huge = "a-".repeat(100_000) + "a";   // 200,001 chars, matches the slug pattern part by part
+
+        List<String> errors = assertDoesNotThrow(() -> validator.validateSlug(huge));
+
+        assertEquals(List.of("Slug must be at most " + CatalogValidation.SLUG_MAX + " characters"), errors);
     }
 
     @ParameterizedTest
@@ -133,8 +144,8 @@ class CatalogValidationTest {
     @ValueSource(ints = {0, -1})
     @DisplayName("End time rejects a non-positive duration")
     void calculateEnd_invalidDuration(int minutes) {
-        assertThrows(IllegalArgumentException.class,
-                () -> validator.calculateEnd(Instant.parse("2026-11-17T17:30:00Z"), minutes));
+        Instant start = Instant.parse("2026-11-17T17:30:00Z");
+        assertThrows(IllegalArgumentException.class, () -> validator.calculateEnd(start, minutes));
     }
 
     // --------------------------------------------------------------- prices
