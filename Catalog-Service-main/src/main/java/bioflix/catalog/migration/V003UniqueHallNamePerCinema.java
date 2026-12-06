@@ -23,9 +23,10 @@ import java.util.Set;
  */
 @Slf4j
 @ChangeUnit(id = "unique-hall-name-per-cinema", order = "003", author = "teodora")
-public class V003_UniqueHallNamePerCinema {
+public class V003UniqueHallNamePerCinema {
 
     static final String INDEX_NAME = "cinema_hall_name";
+    private static final String HALLS = "halls";
 
     @Execution
     public void execute(MongoTemplate mongo) {
@@ -34,7 +35,7 @@ public class V003_UniqueHallNamePerCinema {
                     + "Rename or remove the duplicates and create the index by hand.", INDEX_NAME);
             return;
         }
-        mongo.indexOps("halls").createIndex(new Index()
+        mongo.indexOps(HALLS).createIndex(new Index()
                 .on("cinema.name", Sort.Direction.ASC)
                 .on("name", Sort.Direction.ASC)
                 .unique()
@@ -45,7 +46,7 @@ public class V003_UniqueHallNamePerCinema {
     @RollbackExecution
     public void rollback(MongoTemplate mongo) {
         try {
-            mongo.indexOps("halls").dropIndex(INDEX_NAME);
+            mongo.indexOps(HALLS).dropIndex(INDEX_NAME);
         } catch (RuntimeException e) {
             log.info("Index {} was not there, nothing to roll back", INDEX_NAME);
         }
@@ -54,7 +55,7 @@ public class V003_UniqueHallNamePerCinema {
     private boolean hasDuplicates(MongoTemplate mongo) {
         Query query = new Query();
         query.fields().include("name").include("cinema.name");
-        List<Document> halls = mongo.find(query, Document.class, "halls");
+        List<Document> halls = mongo.find(query, Document.class, HALLS);
         Set<String> seen = new HashSet<>();
         for (Document hall : halls) {
             Document cinema = hall.get("cinema", Document.class);

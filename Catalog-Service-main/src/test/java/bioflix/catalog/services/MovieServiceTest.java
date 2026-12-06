@@ -161,7 +161,8 @@ class MovieServiceTest {
     void create_duplicateSlug_conflict() {
         when(movies.existsBySlug("neon-harbor")).thenReturn(true);
 
-        assertThrows(ConflictException.class, () -> service.create(request("neon-harbor", 120)));
+        MovieRequest body = request("neon-harbor", 120);
+        assertThrows(ConflictException.class, () -> service.create(body));
         verify(movies, never()).save(any(Movie.class));
     }
 
@@ -171,13 +172,15 @@ class MovieServiceTest {
         when(movies.existsBySlug("neon-harbor")).thenReturn(false);   // free when checked ...
         when(movies.save(any(Movie.class))).thenThrow(new DuplicateKeyException("slug"));   // ... taken when saved
 
-        assertThrows(ConflictException.class, () -> service.create(request("neon-harbor", 120)));
+        MovieRequest body = request("neon-harbor", 120);
+        assertThrows(ConflictException.class, () -> service.create(body));
     }
 
     @Test
     @DisplayName("create with an invalid slug breaks a business rule and the slug is not even looked up")
     void create_invalidSlug_businessRule() {
-        assertThrows(BusinessRuleException.class, () -> service.create(request("Bad Slug", 120)));
+        MovieRequest body = request("Bad Slug", 120);
+        assertThrows(BusinessRuleException.class, () -> service.create(body));
         verify(movies, never()).existsBySlug(any());
         verify(movies, never()).save(any(Movie.class));
     }
@@ -185,7 +188,8 @@ class MovieServiceTest {
     @Test
     @DisplayName("create with a duration below 30 minutes breaks a business rule")
     void create_durationTooShort_businessRule() {
-        assertThrows(BusinessRuleException.class, () -> service.create(request("neon-harbor", 10)));
+        MovieRequest body = request("neon-harbor", 10);
+        assertThrows(BusinessRuleException.class, () -> service.create(body));
         verify(movies, never()).save(any(Movie.class));
     }
 
@@ -222,7 +226,8 @@ class MovieServiceTest {
         when(movies.findById("m1")).thenReturn(Optional.of(movie("m1", "old-slug")));
         when(movies.existsBySlug("neon-harbor")).thenReturn(true);
 
-        assertThrows(ConflictException.class, () -> service.update("m1", request("neon-harbor", 120)));
+        MovieRequest body = request("neon-harbor", 120);
+        assertThrows(ConflictException.class, () -> service.update("m1", body));
         verify(movies, never()).save(any(Movie.class));
     }
 
@@ -233,7 +238,8 @@ class MovieServiceTest {
         when(movies.existsBySlug("neon-harbor")).thenReturn(false);
         when(movies.save(any(Movie.class))).thenThrow(new DuplicateKeyException("slug"));
 
-        assertThrows(ConflictException.class, () -> service.update("m1", request("neon-harbor", 120)));
+        MovieRequest body = request("neon-harbor", 120);
+        assertThrows(ConflictException.class, () -> service.update("m1", body));
     }
 
     @Test
@@ -243,7 +249,8 @@ class MovieServiceTest {
         when(showtimes.existsByMovieIdAndStatusAndStartsAtAfter(eq("m1"), eq(ShowtimeStatus.SCHEDULED), any(Instant.class)))
                 .thenReturn(true);
 
-        assertThrows(ConflictException.class, () -> service.update("m1", request("neon-harbor", 150)));
+        MovieRequest body = request("neon-harbor", 150);
+        assertThrows(ConflictException.class, () -> service.update("m1", body));
         verify(movies, never()).save(any(Movie.class));
     }
 
@@ -274,7 +281,8 @@ class MovieServiceTest {
     void update_unknown_notFound() {
         when(movies.findById("nope")).thenReturn(Optional.empty());
 
-        assertThrows(NotFoundException.class, () -> service.update("nope", request("neon-harbor", 120)));
+        MovieRequest body = request("neon-harbor", 120);
+        assertThrows(NotFoundException.class, () -> service.update("nope", body));
     }
 
     @Test
@@ -282,7 +290,8 @@ class MovieServiceTest {
     void update_deleted_notFound() {
         when(movies.findById("m1")).thenReturn(Optional.of(deletedMovie("m1", "neon-harbor")));
 
-        assertThrows(NotFoundException.class, () -> service.update("m1", request("neon-harbor", 120)));
+        MovieRequest body = request("neon-harbor", 120);
+        assertThrows(NotFoundException.class, () -> service.update("m1", body));
         verify(movies, never()).save(any(Movie.class));
     }
 
@@ -291,7 +300,8 @@ class MovieServiceTest {
     void update_invalidDuration_businessRule() {
         when(movies.findById("m1")).thenReturn(Optional.of(movie("m1", "neon-harbor")));
 
-        assertThrows(BusinessRuleException.class, () -> service.update("m1", request("neon-harbor", 10)));
+        MovieRequest body = request("neon-harbor", 10);
+        assertThrows(BusinessRuleException.class, () -> service.update("m1", body));
         verify(movies, never()).save(any(Movie.class));
     }
 
@@ -347,6 +357,7 @@ class MovieServiceTest {
     void create_slugOfDeletedMovie_conflict() {
         when(movies.existsBySlug("neon-harbor")).thenReturn(true);   // the tombstone still holds the slug
 
-        assertThrows(ConflictException.class, () -> service.create(request("neon-harbor", 120)));
+        MovieRequest body = request("neon-harbor", 120);
+        assertThrows(ConflictException.class, () -> service.create(body));
     }
 }

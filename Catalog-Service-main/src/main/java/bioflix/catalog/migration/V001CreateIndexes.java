@@ -12,6 +12,7 @@ import org.springframework.data.mongodb.core.index.IndexInfo;
 import org.springframework.data.mongodb.core.index.IndexOperations;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * Creates the Catalog indexes explicitly (instead of relying on auto-index-creation).
@@ -20,7 +21,7 @@ import java.util.List;
  */
 @Slf4j
 @ChangeUnit(id = "create-indexes", order = "001", author = "teodora")
-public class V001_CreateIndexes {
+public class V001CreateIndexes {
 
     @Execution
     public void execute(MongoTemplate mongo) {
@@ -61,9 +62,10 @@ public class V001_CreateIndexes {
             return false;
         }
         int i = 0;
-        for (String key : wanted.keySet()) {
+        for (Map.Entry<String, Object> entry : wanted.entrySet()) {
+            String key = entry.getKey();
             var field = fields.get(i++);
-            int wantedDirection = ((Number) wanted.get(key)).intValue();
+            int wantedDirection = ((Number) entry.getValue()).intValue();
             Sort.Direction actual = field.getDirection();
             if (!field.getKey().equals(key) || actual == null
                     || (actual == Sort.Direction.ASC ? 1 : -1) != wantedDirection) {

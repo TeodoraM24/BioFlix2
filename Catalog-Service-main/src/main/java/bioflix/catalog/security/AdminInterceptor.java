@@ -19,16 +19,24 @@ public class AdminInterceptor implements HandlerInterceptor {
     public static final String USER_ID = "X-User-Id";
     public static final String USER_ROLE = "X-User-Role";
 
+    /**
+     * Refuses an @AdminOnly endpoint by throwing (401/403, turned into a problem detail by GlobalExceptionHandler)
+     * instead of returning false: false would stop the request without any response body. So the method only ever
+     * returns true – "continue" – for requests that are allowed.
+     */
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-        if (!(handler instanceof HandlerMethod method) || !isAdminOnly(method)) {
-            return true;
+        if (handler instanceof HandlerMethod method && isAdminOnly(method)) {
+            requireAdmin(request);
         }
+        return true;
+    }
+
+    private static void requireAdmin(HttpServletRequest request) {
         requireUserId(request.getHeader(USER_ID));
         if (!"ADMIN".equalsIgnoreCase(request.getHeader(USER_ROLE))) {
             throw new ForbiddenException("Only admins can change the catalog");
         }
-        return true;
     }
 
     private static boolean isAdminOnly(HandlerMethod method) {
