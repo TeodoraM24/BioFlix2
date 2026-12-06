@@ -1,0 +1,1177 @@
+{
+  "info": {
+    "name": "BioFlix Ticket REST v1",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Run with environment 'BioFlix Ticket Local' against a fresh ticket-service started with the 'seed' profile. Run the folders in order. Folder 3 scans a ticket, so a second run needs a fresh database (docker compose down -v). The scan requests sign the QR token in a pre-request script with qrSecret, which must match TICKET_QR_SECRET (the local dev default)."
+  },
+  "item": [
+    {
+      "name": "1 Customer reads",
+      "item": [
+        {
+          "name": "My tickets (customer 1)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "  const b = pm.response.json();",
+                  "  pm.test(\"Three seeded tickets\", () => pm.expect(b).to.have.length(3));",
+                  "  pm.test(\"Newest showtime first\", () => pm.expect(new Date(b[0].startsAt) >= new Date(b[b.length - 1].startsAt)).to.be.true);",
+                  "  pm.test(\"Ticket number format\", () => b.forEach(t => pm.expect(t.ticketNumber).to.match(/^TK-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/)));",
+                  "  pm.test(\"QR token is not exposed in the JSON\", () => b.forEach(t => pm.expect(t).to.not.have.property(\"qrToken\")));",
+                  "  const valid = b.find(t => t.status === \"VALID\" && t.seat.row === \"C\" && t.seat.number === 7);",
+                  "  const voided = b.find(t => t.status === \"VOID\");",
+                  "  pm.test(\"Has a VALID C7 and a VOID ticket\", () => { pm.expect(valid).to.exist; pm.expect(voided).to.exist; });",
+                  "  pm.environment.set(\"ticketId\", valid.id);",
+                  "  pm.environment.set(\"ticketNumber\", valid.ticketNumber);",
+                  "  pm.environment.set(\"showtimeId\", valid.showtimeId);",
+                  "  pm.environment.set(\"voidTicketId\", voided.id);",
+                  "  pm.environment.set(\"voidTicketNumber\", voided.ticketNumber);",
+                  "  pm.environment.set(\"voidShowtimeId\", voided.showtimeId);",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{customer1Id}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "CUSTOMER"
+              }
+            ],
+            "url": {
+              "raw": "{{ticketHttp}}/api/v1/tickets/me",
+              "host": [
+                "{{ticketHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "me"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get own ticket by id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "  const t = pm.response.json();",
+                  "  pm.test(\"Same ticket\", () => pm.expect(t.ticketNumber).to.eql(pm.environment.get(\"ticketNumber\")));",
+                  "  pm.test(\"Snapshot of movie and hall\", () => { pm.expect(t.movieTitle).to.eql(\"Dune: Part Two\"); pm.expect(t.hallName).to.eql(\"Sal 1\"); });",
+                  "  pm.test(\"qrUrl points at the versioned API\", () => pm.expect(t.qrUrl).to.eql(\"/api/v1/tickets/\" + t.id + \"/qr\"));",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{customer1Id}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "CUSTOMER"
+              }
+            ],
+            "url": {
+              "raw": "{{ticketHttp}}/api/v1/tickets/{{ticketId}}",
+              "host": [
+                "{{ticketHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "{{ticketId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get own QR code (PNG)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "  pm.test(\"Content-Type is image/png\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"image/png\"));",
+                  "  pm.test(\"Has PNG bytes\", () => pm.expect(pm.response.responseSize).to.be.above(100));",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{customer1Id}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "CUSTOMER"
+              }
+            ],
+            "url": {
+              "raw": "{{ticketHttp}}/api/v1/tickets/{{ticketId}}/qr",
+              "host": [
+                "{{ticketHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "{{ticketId}}",
+                "qr"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Tickets for own booking (sorted by seat)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "  const b = pm.response.json();",
+                  "  pm.test(\"C7 then C8\", () => pm.expect(b.map(t => t.seat.row + t.seat.number)).to.eql([\"C7\", \"C8\"]));",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{customer1Id}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "CUSTOMER"
+              }
+            ],
+            "url": {
+              "raw": "{{ticketHttp}}/api/v1/tickets/booking/{{booking1Id}}",
+              "host": [
+                "{{ticketHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "booking",
+                "{{booking1Id}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Booking without tickets yet is an empty list",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "  pm.test(\"Empty list\", () => pm.expect(pm.response.json()).to.eql([]));",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{customer1Id}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "CUSTOMER"
+              }
+            ],
+            "url": {
+              "raw": "{{ticketHttp}}/api/v1/tickets/booking/b0000000-0000-4000-8000-0000000000ff",
+              "host": [
+                "{{ticketHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "booking",
+                "b0000000-0000-4000-8000-0000000000ff"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2 Access control",
+      "item": [
+        {
+          "name": "No X-User-Id header -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  pm.test(\"Status is 401\", () => pm.response.to.have.status(401));",
+                  "  pm.test(\"Body is Problem Details\", () => pm.expect(pm.response.json()).to.have.property(\"detail\"));",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{ticketHttp}}/api/v1/tickets/me",
+              "host": [
+                "{{ticketHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "me"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Another customer's ticket -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  pm.test(\"Status is 404\", () => pm.response.to.have.status(404));",
+                  "  pm.test(\"Body is Problem Details\", () => pm.expect(pm.response.json()).to.have.property(\"detail\"));",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{customer2Id}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "CUSTOMER"
+              }
+            ],
+            "url": {
+              "raw": "{{ticketHttp}}/api/v1/tickets/{{ticketId}}",
+              "host": [
+                "{{ticketHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "{{ticketId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Another customer's QR code -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  pm.test(\"Status is 404\", () => pm.response.to.have.status(404));",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{customer2Id}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "CUSTOMER"
+              }
+            ],
+            "url": {
+              "raw": "{{ticketHttp}}/api/v1/tickets/{{ticketId}}/qr",
+              "host": [
+                "{{ticketHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "{{ticketId}}",
+                "qr"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Another customer's booking -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  pm.test(\"Status is 404\", () => pm.response.to.have.status(404));",
+                  "  pm.test(\"Body is Problem Details\", () => pm.expect(pm.response.json()).to.have.property(\"detail\"));",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{customer2Id}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "CUSTOMER"
+              }
+            ],
+            "url": {
+              "raw": "{{ticketHttp}}/api/v1/tickets/booking/{{booking1Id}}",
+              "host": [
+                "{{ticketHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "booking",
+                "{{booking1Id}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Unknown ticket id -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  pm.test(\"Status is 404\", () => pm.response.to.have.status(404));",
+                  "  pm.test(\"Body is Problem Details\", () => pm.expect(pm.response.json()).to.have.property(\"detail\"));",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{customer1Id}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "CUSTOMER"
+              }
+            ],
+            "url": {
+              "raw": "{{ticketHttp}}/api/v1/tickets/000000000000000000000000",
+              "host": [
+                "{{ticketHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "000000000000000000000000"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Admin can read any ticket",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "ADMIN"
+              }
+            ],
+            "url": {
+              "raw": "{{ticketHttp}}/api/v1/tickets/{{ticketId}}",
+              "host": [
+                "{{ticketHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "{{ticketId}}"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3 Scanning at the door",
+      "item": [
+        {
+          "name": "Customer cannot scan -> 403",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  const CryptoJS = require(\"crypto-js\");",
+                  "  const b64url = w => CryptoJS.enc.Base64.stringify(w).replace(/=+$/, \"\").replace(/\\+/g, \"-\").replace(/\\//g, \"_\");",
+                  "  const sign = (secret, ticketNumber, showtimeId) => {",
+                  "    const header = b64url(CryptoJS.enc.Utf8.parse(JSON.stringify({ alg: \"HS256\" })));",
+                  "    const payload = b64url(CryptoJS.enc.Utf8.parse(JSON.stringify({ ticketNumber, showtimeId })));",
+                  "    return header + \".\" + payload + \".\" + b64url(CryptoJS.HmacSHA256(header + \".\" + payload, secret));",
+                  "  };",
+                  "  pm.environment.set(\"qrToken\", sign(pm.environment.get(\"qrSecret\"), pm.environment.get(\"ticketNumber\"), pm.environment.get(\"showtimeId\")));",
+                  "})();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  pm.test(\"Status is 403\", () => pm.response.to.have.status(403));",
+                  "  pm.test(\"Body is Problem Details\", () => pm.expect(pm.response.json()).to.have.property(\"detail\"));",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{customer1Id}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "CUSTOMER"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{ticketHttp}}/api/v1/tickets/scan",
+              "host": [
+                "{{ticketHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "scan"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"qrToken\":\"{{qrToken}}\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Blank qrToken -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "  pm.test(\"Field error on qrToken\", () => pm.expect(pm.response.json().errors).to.have.property(\"qrToken\"));",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "ADMIN"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{ticketHttp}}/api/v1/tickets/scan",
+              "host": [
+                "{{ticketHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "scan"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"qrToken\":\"   \"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Malformed qrToken -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "  pm.test(\"Body is Problem Details\", () => pm.expect(pm.response.json()).to.have.property(\"detail\"));",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "ADMIN"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{ticketHttp}}/api/v1/tickets/scan",
+              "host": [
+                "{{ticketHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "scan"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"qrToken\":\"not.a.token\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Plain ticket number instead of token -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "  pm.test(\"Body is Problem Details\", () => pm.expect(pm.response.json()).to.have.property(\"detail\"));",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "ADMIN"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{ticketHttp}}/api/v1/tickets/scan",
+              "host": [
+                "{{ticketHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "scan"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"qrToken\":\"{{ticketNumber}}\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Forged token (wrong secret) -> 400",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  const CryptoJS = require(\"crypto-js\");",
+                  "  const b64url = w => CryptoJS.enc.Base64.stringify(w).replace(/=+$/, \"\").replace(/\\+/g, \"-\").replace(/\\//g, \"_\");",
+                  "  const sign = (secret, ticketNumber, showtimeId) => {",
+                  "    const header = b64url(CryptoJS.enc.Utf8.parse(JSON.stringify({ alg: \"HS256\" })));",
+                  "    const payload = b64url(CryptoJS.enc.Utf8.parse(JSON.stringify({ ticketNumber, showtimeId })));",
+                  "    return header + \".\" + payload + \".\" + b64url(CryptoJS.HmacSHA256(header + \".\" + payload, secret));",
+                  "  };",
+                  "  pm.environment.set(\"forgedToken\", sign(\"attacker-secret-attacker-secret-0000\", pm.environment.get(\"ticketNumber\"), pm.environment.get(\"showtimeId\")));",
+                  "})();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "  pm.test(\"Body is Problem Details\", () => pm.expect(pm.response.json()).to.have.property(\"detail\"));",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "ADMIN"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{ticketHttp}}/api/v1/tickets/scan",
+              "host": [
+                "{{ticketHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "scan"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"qrToken\":\"{{forgedToken}}\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Ticket for another showtime -> 409",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  const CryptoJS = require(\"crypto-js\");",
+                  "  const b64url = w => CryptoJS.enc.Base64.stringify(w).replace(/=+$/, \"\").replace(/\\+/g, \"-\").replace(/\\//g, \"_\");",
+                  "  const sign = (secret, ticketNumber, showtimeId) => {",
+                  "    const header = b64url(CryptoJS.enc.Utf8.parse(JSON.stringify({ alg: \"HS256\" })));",
+                  "    const payload = b64url(CryptoJS.enc.Utf8.parse(JSON.stringify({ ticketNumber, showtimeId })));",
+                  "    return header + \".\" + payload + \".\" + b64url(CryptoJS.HmacSHA256(header + \".\" + payload, secret));",
+                  "  };",
+                  "  pm.environment.set(\"qrToken\", sign(pm.environment.get(\"qrSecret\"), pm.environment.get(\"ticketNumber\"), pm.environment.get(\"showtimeId\")));",
+                  "})();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+                  "  pm.test(\"Says another showtime\", () => pm.expect(pm.response.json().detail).to.include(\"another showtime\"));",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "ADMIN"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{ticketHttp}}/api/v1/tickets/scan",
+              "host": [
+                "{{ticketHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "scan"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"qrToken\":\"{{qrToken}}\",\"showtimeId\":\"66f0000000000000000000ff\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Admin scans a valid ticket -> SCANNED",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  const CryptoJS = require(\"crypto-js\");",
+                  "  const b64url = w => CryptoJS.enc.Base64.stringify(w).replace(/=+$/, \"\").replace(/\\+/g, \"-\").replace(/\\//g, \"_\");",
+                  "  const sign = (secret, ticketNumber, showtimeId) => {",
+                  "    const header = b64url(CryptoJS.enc.Utf8.parse(JSON.stringify({ alg: \"HS256\" })));",
+                  "    const payload = b64url(CryptoJS.enc.Utf8.parse(JSON.stringify({ ticketNumber, showtimeId })));",
+                  "    return header + \".\" + payload + \".\" + b64url(CryptoJS.HmacSHA256(header + \".\" + payload, secret));",
+                  "  };",
+                  "  pm.environment.set(\"qrToken\", sign(pm.environment.get(\"qrSecret\"), pm.environment.get(\"ticketNumber\"), pm.environment.get(\"showtimeId\")));",
+                  "})();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "  const t = pm.response.json();",
+                  "  pm.test(\"Status SCANNED\", () => pm.expect(t.status).to.eql(\"SCANNED\"));",
+                  "  pm.test(\"scannedAt set\", () => pm.expect(t.scannedAt).to.be.a(\"string\"));",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "ADMIN"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{ticketHttp}}/api/v1/tickets/scan",
+              "host": [
+                "{{ticketHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "scan"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"qrToken\":\"{{qrToken}}\",\"showtimeId\":\"{{showtimeId}}\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Same ticket scanned again -> 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+                  "  pm.test(\"Says SCANNED\", () => pm.expect(pm.response.json().detail).to.include(\"SCANNED\"));",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "ADMIN"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{ticketHttp}}/api/v1/tickets/scan",
+              "host": [
+                "{{ticketHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "scan"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"qrToken\":\"{{qrToken}}\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Voided ticket -> 409",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  const CryptoJS = require(\"crypto-js\");",
+                  "  const b64url = w => CryptoJS.enc.Base64.stringify(w).replace(/=+$/, \"\").replace(/\\+/g, \"-\").replace(/\\//g, \"_\");",
+                  "  const sign = (secret, ticketNumber, showtimeId) => {",
+                  "    const header = b64url(CryptoJS.enc.Utf8.parse(JSON.stringify({ alg: \"HS256\" })));",
+                  "    const payload = b64url(CryptoJS.enc.Utf8.parse(JSON.stringify({ ticketNumber, showtimeId })));",
+                  "    return header + \".\" + payload + \".\" + b64url(CryptoJS.HmacSHA256(header + \".\" + payload, secret));",
+                  "  };",
+                  "  pm.environment.set(\"voidToken\", sign(pm.environment.get(\"qrSecret\"), pm.environment.get(\"voidTicketNumber\"), pm.environment.get(\"voidShowtimeId\")));",
+                  "})();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+                  "  pm.test(\"Says VOID\", () => pm.expect(pm.response.json().detail).to.include(\"VOID\"));",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{adminUserId}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "ADMIN"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{ticketHttp}}/api/v1/tickets/scan",
+              "host": [
+                "{{ticketHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "scan"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"qrToken\":\"{{voidToken}}\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4 Cancelled seat can be booked again",
+      "item": [
+        {
+          "name": "Cancelled booking: seat F5 is VOID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "  pm.test(\"F5 is VOID\", () => { const t = pm.response.json()[0]; pm.expect(t.seat.row + t.seat.number).to.eql(\"F5\"); pm.expect(t.status).to.eql(\"VOID\"); });",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{customer1Id}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "CUSTOMER"
+              }
+            ],
+            "url": {
+              "raw": "{{ticketHttp}}/api/v1/tickets/booking/{{cancelledBookingId}}",
+              "host": [
+                "{{ticketHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "booking",
+                "{{cancelledBookingId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "New booking by customer 3 has a VALID ticket for F5",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "(() => {",
+                  "  pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "  const f5 = pm.response.json().find(t => t.seat.row === \"F\" && t.seat.number === 5);",
+                  "  pm.test(\"F5 is VALID again\", () => pm.expect(f5.status).to.eql(\"VALID\"));",
+                  "})();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{customer3Id}}"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "CUSTOMER"
+              }
+            ],
+            "url": {
+              "raw": "{{ticketHttp}}/api/v1/tickets/booking/{{rebookedBookingId}}",
+              "host": [
+                "{{ticketHttp}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "booking",
+                "{{rebookedBookingId}}"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

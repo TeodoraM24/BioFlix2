@@ -2,6 +2,9 @@ package bioflix.ticket.service;
 
 import bioflix.ticket.exception.InvalidQrTokenException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
@@ -56,63 +59,76 @@ class QrTokenServiceTest {
         assertThat(thrown).isInstanceOf(InvalidQrTokenException.class);
     }
 
-    @Test
-    void plainTicketNumberIsRejected() {
-        // Arrange
-        String notAToken = "TK-AAAA-BBBB";
+    @ParameterizedTest(name = "[{index}] \"{0}\" is rejected")
+    @NullAndEmptySource
+    @ValueSource(strings = {
+            " ",                                   // only whitespace
+            "TK-AAAA-BBBB",                        // the plain ticket number, no token
+            "a.b.c",                               // three parts, but not ours
+            "eyJhbGciOiJIUzI1NiJ9.e30",            // two parts – signature missing
+            "eyJhbGciOiJIUzI1NiJ9.e30.c2ln.extra", // four parts
+            "eyJhbGciOiJub25lIn0.e30.c2ln",        // header {"alg":"none"}
+            "eyJhbGciOiJIUzI1NiJ9.e30.!!!"         // signature is not base64url
+    })
+    void malformedOrMissingTokenIsRejected(String token) {
+        // Arrange – the token comes from the parameter
 
         // Act
-        Throwable thrown = catchThrowable(() -> tokens.verify(notAToken));
+        Throwable thrown = catchThrowable(() -> tokens.verify(token));
 
         // Assert
         assertThat(thrown).isInstanceOf(InvalidQrTokenException.class);
     }
 
     @Test
-    void malformedTokenIsRejected() {
-        // Arrange
-        String malformed = "a.b.c";
+    void validTokenWithSurroundingWhitespaceIsAccepted() {
+        // Arrange – a scanner may add a newline after what it read
+        String token = " " + tokens.sign("TK-AAAA-BBBB", "show-1") + "\n";
 
         // Act
-        Throwable thrown = catchThrowable(() -> tokens.verify(malformed));
+        QrTokenService.Claims claims = tokens.verify(token);
 
         // Assert
-        assertThat(thrown).isInstanceOf(InvalidQrTokenException.class);
+        assertThat(claims.ticketNumber()).isEqualTo("TK-AAAA-BBBB");
     }
 
-    @Test
-    void missingTokenIsRejected() {
+    // ---------------------------------------------------------------- secret length: the limit is 32 bytes
+
+    @ParameterizedTest(name = "secret of {0} bytes is refused")
+    @ValueSource(ints = {0, 1, 31})
+    void secretShorterThan32BytesIsRefused(int length) {
         // Arrange
-        String missing = null;
+        String secret = "s".repeat(length);
 
         // Act
-        Throwable thrown = catchThrowable(() -> tokens.verify(missing));
-
-        // Assert
-        assertThat(thrown).isInstanceOf(InvalidQrTokenException.class);
-    }
-
-    @Test
-    void shortSecretIsRefused() {
-        // Arrange
-        String shortSecret = "too-short";
-
-        // Act
-        Throwable thrown = catchThrowable(() -> new QrTokenService(shortSecret, JsonMapper.builder().build()));
+        Throwable thrown = catchThrowable(() -> new QrTokenService(secret, JsonMapper.builder().build()));
 
         // Assert
         assertThat(thrown).isInstanceOf(IllegalStateException.class);
     }
 
-    @Test
-    void ticketNumbersHaveTheDesignFormat() {
+    @ParameterizedTest(name = "secret of {0} bytes is accepted")
+    @ValueSource(ints = {32, 33, 64})
+    void secretOf32BytesOrMoreIsAccepted(int length) {
         // Arrange
-        TicketNumberGenerator generator = new TicketNumberGenerator();
+        String secret = "s".repeat(length);
 
         // Act
-        String ticketNumber = generator.next();
+        QrTokenService service = new QrTokenService(secret, JsonMapper.builder().build());
 
         // Assert
-        assertThat(ticketNumber).matches("TK-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}");
+        assertThat(service.verify(service.sign("TK-AAAA-BBBB", "show-1")).ticketNumber()).isEqualTo("TK-AAAA-BBBB");
+    }
+
+    @Test
+    void secretLengthIsCountedInBytesNotCharacters() {
+        // Arrange – 16 characters, but "æ" is 2 bytes in UTF-8, so 32 bytes
+        String secret = "æ".repeat(16);
+
+        // Act
+        Throwable thrown = catchThrowable(() -> new QrTokenService(secret, JsonMapper.builder().build()));
+
+        // Assert
+        assertThat(thrown).isNull();
     }
 }

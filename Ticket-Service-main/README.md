@@ -145,6 +145,27 @@ Alle tests følger **Arrange / Act / Assert** med en kommentar over hver del.
 
 `TicketFlowIT` sender events som rå JSON (præcis som de andre services vil gøre), så den tjekker også event-kontrakten. Den tjekker desuden at migrationerne har kørt, og at `/actuator/prometheus` virker.
 
+**Unit tests efter use case** (`src/test/java/bioflix/ticket/service`): `TicketIssuingTest`, `TicketVoidingTest`, `TicketScanningTest` og `TicketAccessTest` deler opsætningen i `TicketServiceTestBase`. `QrTokenServiceTest`, `TicketNumberGeneratorTest` og `security/CallerTest` tester de små byggeklodser.
+
+**Grænseværdier** (`@ParameterizedTest`):
+| Hvad | Grænse |
+|---|---|
+| QR-hemmelighed | 31 bytes afvises, 32 accepteres (tælles i bytes, ikke tegn) |
+| Ticket-nummer-kollisioner | 4 kollisioner → billetten udstedes stadig, 5 → giver op |
+| Sæder pr. booking | 1, 2 og 10 sæder giver præcis lige så mange billetter |
+| Ugyldige QR-tokens | tom, kun mellemrum, 2 eller 4 dele, forkert header, ikke-base64 signatur |
+| Rolle | `ADMIN` i alle skrivemåder er admin; `ADMINS`, `ADMI`, tom og manglende er ikke |
+| Scan | tomt `qrToken` → 400; tomt scanner-`showtimeId` springer tjekket over |
+
+**Postman / Newman:** [`postman/`](postman) har en collection med 22 requests (læsning, adgangskontrol, scanning, genbrug af aflyste sæder). Kør den mod en frisk database med seed-data:
+```bash
+docker compose down -v && SPRING_PROFILES_ACTIVE=seed docker compose up --build -d
+npx newman run postman/bioflix-ticket-rest-v1.postman_collection.json -e postman/bioflix-ticket-local.postman_environment.json
+```
+Scan-requests signerer QR-tokenet i et pre-request script med `qrSecret`, som skal matche `TICKET_QR_SECRET` (dev-standardværdien).
+
+**System-test:** [`System-Tests/.../BookingTicketCooperationTest`](../System-Tests/src/test/java/bioflix/systemtest/BookingTicketCooperationTest.java) starter de rigtige images for booking, payment, catalog og ticket og tjekker at en betalt booking giver billetter (og at QR-tokenet fra `ticket.issued` kan scannes én gang), at en aflysning gør billetterne VOID og sædet kan bookes igen, og at en afvist betaling ikke giver billetter.
+
 **Statisk analyse:** `mvn verify` kører også **SpotBugs** med **FindSecBugs** (sikkerhedsregler) og fejler ved fund. Bevidste undtagelser – hver med en begrundelse – står i [`spotbugs-exclude.xml`](spotbugs-exclude.xml). **JaCoCo** laver en dækningsrapport i `target/site/jacoco`.
 
 ## CI/CD
@@ -152,6 +173,7 @@ GitHub Actions ([`.github/workflows/ticket-service.yml`](../.github/workflows/ti
 1. **Tests and static analysis** – `mvn verify`: unit tests, integrationstests, SpotBugs/FindSecBugs og JaCoCo. Rapporterne gemmes som artifact (`ticket-service-reports`).
 2. **Validate AsyncAPI** – validerer `docs/asyncapi.yaml`.
 3. **Validate Kubernetes manifests** – kubeconform tjekker `kubernetes/` mod Kubernetes' skemaer.
-4. **Build and push image** – kun på `main` og kun hvis 1–3 er grønne: bygger image'et og pusher `ticket-service:latest` og `ticket-service:<commit>` til Docker Hub (secrets `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN`, de samme som de andre services bruger).
+4. **Postman API tests** – starter servicen med seed-data mod MongoDB og RabbitMQ og kører Postman-collectionen med Newman.
+5. **Build and push image** – kun på `main` og kun hvis 1–4 er grønne: bygger image'et og pusher `ticket-service:latest` og `ticket-service:<commit>` til Docker Hub (secrets `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN`, de samme som de andre services bruger).
 
 Fejler et trin, fejler pipelinen.

@@ -10,6 +10,8 @@ import bioflix.ticket.exception.NotFoundException;
 import bioflix.ticket.security.Caller;
 import bioflix.ticket.service.TicketService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
@@ -154,5 +156,21 @@ class TicketControllerTest {
 
         // Assert
         response.andExpect(status().isBadRequest());
+    }
+
+    @ParameterizedTest(name = "qrToken {0} -> 400")
+    @ValueSource(strings = {"\"\"", "\" \"", "\"\\t\"", "null"})
+    void scanWithBlankTokenIs400(String qrTokenJson) throws Exception {
+        // Arrange
+        var request = post("/api/v1/tickets/scan")
+                .header("X-User-Id", ADMIN_ID).header("X-User-Role", "ADMIN")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"qrToken\":" + qrTokenJson + "}");
+
+        // Act
+        ResultActions response = mvc.perform(request);
+
+        // Assert
+        response.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.qrToken").exists());
     }
 }

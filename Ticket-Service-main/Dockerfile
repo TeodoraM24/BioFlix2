@@ -1,14 +1,13 @@
-# syntax=docker/dockerfile:1
-
 # ---- Build: compile and package the Spring Boot jar ----
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /workspace
 
+# Dependencies get their own layer, so they are only downloaded again when pom.xml changes.
+# (No BuildKit cache mount – the system tests build this image with Testcontainers, which doesn't support it.)
 COPY pom.xml .
+RUN mvn -B -ntp -q dependency:go-offline
 COPY src ./src
-# The Maven cache is kept between builds, so dependencies are only downloaded once
-RUN --mount=type=cache,target=/root/.m2 \
-    mvn -B -ntp -DskipTests package \
+RUN mvn -B -ntp -DskipTests package \
  && cp target/ticket-service-*.jar app.jar
 
 # ---- Run: only a JRE and the jar ----
