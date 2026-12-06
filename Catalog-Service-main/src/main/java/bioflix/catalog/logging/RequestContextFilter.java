@@ -34,7 +34,8 @@ public class RequestContextFilter extends OncePerRequestFilter {
     static final String USER_ID_HEADER = "X-User-Id";
     static final String USER_ID_KEY = "userId";
 
-    private static final Pattern SAFE_CORRELATION_ID = Pattern.compile("[A-Za-z0-9._-]{1,64}");
+    /** Also used for the gRPC metadata x-correlation-id (see CorrelationIdServerInterceptor). */
+    public static final Pattern SAFE_CORRELATION_ID = Pattern.compile("[A-Za-z0-9._-]{1,64}");
     private static final Pattern UUID_PATTERN = Pattern.compile(
             "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
 

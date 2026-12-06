@@ -219,7 +219,7 @@ Logging uses SLF4J. A filter (`RequestContextFilter`) gives every REST request a
 - One access line is logged per request (method, path, status, time). `/actuator` calls from the Kubernetes probes are not logged.
 - Admin actions are logged at INFO (movie created, updated, deleted; hall created; showtime created, cancelled).
 - Client errors (4xx) are logged as one WARN line without a stack trace. Unexpected errors are logged with a stack trace.
-- gRPC calls log the result of `GetShowtime` (including `CANCELLED` and `NOT_FOUND`) with their own correlation id (`grpc-...`), because booking-service does not send its correlationId as gRPC metadata yet. Failures that become `INTERNAL` are logged with the stack trace.
+- gRPC calls log the result of `GetShowtime` (including `CANCELLED` and `NOT_FOUND`) with the caller's correlationId. Booking-service sends it as gRPC metadata `x-correlation-id`, and `CorrelationIdServerInterceptor` uses it if it passes the same check as the HTTP header; otherwise a new id (`grpc-...`) is generated. That way, one booking can be followed in the logs of both booking and catalog. Failures that become `INTERNAL` are logged with the stack trace.
 - Header values are only used if they match a strict pattern, so a caller cannot forge log lines.
 
 In Kubernetes the logs are written as JSON, one object per line, with `correlationId` and `userId` as separate fields. This is switched on with the environment variable `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs` in the Deployment. Locally the logs stay plain text.
@@ -269,6 +269,7 @@ mvn test
 | `MovieServiceTest`, `HallServiceTest`, `ShowtimeServiceTest` | unit tests of the services with mocked repositories: error cases (404, 409, 422), the overlap check, price check, cancel, and the tombstones (a cancelled showtime is still readable; a deleted movie is hidden but still found for its showtimes) |
 | `CatalogMapperTest` | unit test of the mapping between requests, entities and responses |
 | `RequestContextFilterTest` | unit test of the correlation id and user id handling in the log context |
+| `CorrelationIdServerInterceptorTest` | unit test of the correlationId from gRPC metadata (used, missing, unsafe) |
 | `CachingTest` | checks with a real Spring cache that movie and hall lookups are cached, that update and delete evict a movie, and that a new showtime uses the movie's current duration from the database, not an old cached one |
 | `AdminAccessTest` | security test (`@WebMvcTest`): 401/403 on admin endpoints, public read endpoints |
 | `ErrorFormatTest` | every error – 404 from the code, broken JSON, `?status=FOO`, validation, wrong method – is an `application/problem+json` problem detail |

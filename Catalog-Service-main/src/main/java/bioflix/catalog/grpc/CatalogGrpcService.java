@@ -14,7 +14,6 @@ import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -38,7 +37,7 @@ public class CatalogGrpcService extends CatalogServiceGrpc.CatalogServiceImplBas
         }
 
         try (MDC.MDCCloseable ignored =
-                     MDC.putCloseable(RequestContextFilter.CORRELATION_ID_KEY, "grpc-" + UUID.randomUUID().toString().substring(0, 8))) {
+                     MDC.putCloseable(RequestContextFilter.CORRELATION_ID_KEY, CorrelationIdServerInterceptor.current())) {
             try {
                 ShowtimeDetails details = showtimeService.getDetails(request.getShowtimeId());
                 observer.onNext(toProto(details));

@@ -286,8 +286,9 @@ each run as its own job in `.github/workflows/system-tests.yml`:
 - **`BookingCatalogCooperationTest` (synchronous, gRPC):** booking-service (Postgres, RabbitMQ) and catalog-service
   (MongoDB). The test creates a movie, hall and showtime in catalog over REST and then uses booking-service: the seat
   map, seat types and prices come from catalog over gRPC (the client never sets a price), a showtime catalog does not
-  know is 404, a showtime cancelled in catalog cannot be booked, and after the movie is deleted in catalog (tombstone)
-  the old showtime still resolves in booking.
+  know is 404, a showtime cancelled in catalog cannot be booked, after the movie is deleted in catalog (tombstone)
+  the old showtime still resolves in booking, and a correlationId sent to booking as `X-Correlation-Id` appears in
+  catalog's log line for the gRPC call (booking forwards it as gRPC metadata `x-correlation-id`).
 - **`BookingPaymentSagaTest` (asynchronous saga, RabbitMQ):** booking-service and payment-service with a Postgres
   each, one RabbitMQ, and catalog-service (MongoDB) for the showtime. Payment runs in dev mode, so the test plays
   Stripe. It checks the whole saga: a booking gets a pending payment for the right amount, a successful payment
