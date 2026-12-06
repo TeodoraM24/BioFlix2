@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 /**
  * System-level cooperation test: the real booking-service and catalog-service images (built from their
@@ -176,6 +177,26 @@ class BookingCatalogCooperationTest {
         HttpResponse<String> seatMap = get(bookingUrl("/api/v1/bookings/showtimes/" + show.showtimeId() + "/seats"));
         assertThat(seatMap.statusCode()).as(() -> logs(seatMap)).isEqualTo(200);
         assertThat(JSON.readTree(seatMap.body()).get("movieTitle").asString()).isEqualTo("The Last Reel");
+    }
+
+    @Test
+    void bookingsCorrelationIdReachesCatalogsLogOverGrpc() throws Exception {
+        CatalogShowtime show = createShowtimeInCatalog("Followed Through");
+        String correlationId = "systemtest-" + UUID.randomUUID();
+
+        HttpResponse<String> response = send(HttpRequest.newBuilder(
+                        URI.create(bookingUrl("/api/v1/bookings/showtimes/" + show.showtimeId() + "/seats")))
+                .header("X-Correlation-Id", correlationId)
+                .GET());
+        assertThat(response.statusCode()).as(() -> logs(response)).isEqualTo(200);
+
+        // booking sends the id as gRPC metadata x-correlation-id; catalog logs its GetShowtime line with it.
+        // Catalog writes that line right after answering, so wait briefly for it to appear.
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+                assertThat(catalogService.getLogs().lines()
+                        .filter(line -> line.contains("gRPC GetShowtime showtimeId=" + show.showtimeId())))
+                        .as(() -> logs(response))
+                        .anyMatch(line -> line.contains(correlationId)));
     }
 
     // ---------------------------------------------------------------- catalog set-up (REST, as admin)
