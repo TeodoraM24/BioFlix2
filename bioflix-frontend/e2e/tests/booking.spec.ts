@@ -43,8 +43,9 @@ test.describe('Reserving seats, paying and finding the tickets', () => {
     await page.getByRole('link', { name: 'View tickets' }).click();
     const tickets = page.locator('.ticket');
     await expect(tickets).toHaveCount(2);
-    await expect(tickets.filter({ hasText: 'A1' })).toContainText('Valid');
-    await expect(tickets.filter({ hasText: 'A2' })).toContainText('Valid');
+    // Match "Seat A1", not just "A1" – a random ticket number like TK-7KPV-XA24 can contain "A2"
+    await expect(tickets.filter({ hasText: /Seat A1(?!\d)/ })).toContainText('Valid');
+    await expect(tickets.filter({ hasText: /Seat A2(?!\d)/ })).toContainText('Valid');
     await expect(page.getByRole('img', { name: /QR code for ticket/ })).toHaveCount(2);
     await expect(page.getByText(/Completed/)).toBeVisible();
 
