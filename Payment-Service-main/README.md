@@ -113,7 +113,10 @@ Secrets: `SONAR_TOKEN`, `DOCKERHUB_USERNAME_UMAIR`, `DOCKERHUB_TOKEN_UMAIR`. Str
 Flere pods er sikre: outbox-relayet bruger `FOR UPDATE SKIP LOCKED`, consumerne er idempotente (`processed_events`),
 og Stripe-webhooks dedupliceres i `stripe_webhook_events`. Imaget er `umairtafail/payment-service:latest` fra CI.
 
-Stripe-nøglerne lægges i en Secret, der oprettes i hånden (aldrig i Git). Uden den starter podden ikke:
+I Kubernetes kører payment-service som standard i **dev mode** (`STRIPE_ENABLED=false`), ligesom i docker compose –
+der skal ingen Stripe-konto til, og frontenden viser "Simulate payment"-knapperne. Til rigtig Stripe (test mode)
+lægges nøglerne i en Secret, der oprettes i hånden (aldrig i Git), og `STRIPE_ENABLED` sættes til `"true"` i
+`deployment.yaml`:
 ```
 kubectl create secret generic stripe-keys \
   --from-literal=STRIPE_SECRET_KEY=sk_test_... \
