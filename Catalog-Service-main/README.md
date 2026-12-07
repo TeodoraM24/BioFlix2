@@ -251,8 +251,9 @@ Database changes are managed by **Mongock** (package `bioflix.catalog.migration`
 | Order | Class | Content |
 |---|---|---|
 | 001 | `V001CreateIndexes` | unique index on `movies.slug`, plus `status_release`, `movie_start` and `hall_start`. Skips indexes that already exist. |
-| 002 | `V002SeedDemoData` | demo data (3 movies, 2 halls, showtimes for the next 3 days). Only inserted if the catalog is empty **and** `app.seed-data` is `true` (default; env `APP_SEED_DATA`). Set it to `false` for a catalog without demo data. Mongock records the migration as done even when it is skipped, so switching it on later needs an empty database. |
+| 002 | `V002SeedDemoData` | demo data (3 movies, 2 halls, showtimes for the next 3 days, topped up by V004). Only inserted if the catalog is empty **and** `app.seed-data` is `true` (default; env `APP_SEED_DATA`). Set it to `false` for a catalog without demo data. Mongock records the migration as done even when it is skipped, so switching it on later needs an empty database. |
 | 003 | `V003UniqueHallNamePerCinema` | unique index `cinema_hall_name` on `halls (cinema.name, name)`: a hall name is unique within a cinema. Skipped with a warning if the database already has duplicates. |
+| 004 | `V004RefreshDemoShowtimes` | runs on every start (`runAlways`): adds the demo schedule for the next 3 days where it is missing, so the demo never runs out of upcoming showtimes. Only adds, never in a hall that is already busy at that time. Does nothing when `app.seed-data` is `false` or the demo movies/halls are gone. |
 
 A new change is added as a new class with the next order (`V004_...`) annotated with `@ChangeUnit`. Migrations that have already run are never edited.
 
@@ -274,7 +275,7 @@ mvn test
 | `AdminAccessTest` | security test (`@WebMvcTest`): 401/403 on admin endpoints, public read endpoints |
 | `ErrorFormatTest` | every error – 404 from the code, broken JSON, `?status=FOO`, validation, wrong method – is an `application/problem+json` problem detail |
 | `ApiVersionTest` | `/api/v1/...` works, paths without the prefix return 404 |
-| `CatalogMongoTest` | integration test against a real MongoDB (Testcontainers – **Docker must be running**). Also verifies that the migrations create the unique slug index, the boundary values of the overlap rule (13 cases incl. back-to-back showtimes) against the real query, that cancelled showtimes do not block a hall, that a deleted movie stays in the database but is left out of the lists, that only an upcoming scheduled showtime blocks a delete, that a hall name is unique per cinema (migration V003), that `app.seed-data=false` inserts no demo data, and that the liveness probe does not include MongoDB while the readiness probe does. |
+| `CatalogMongoTest` | integration test against a real MongoDB (Testcontainers – **Docker must be running**). Also verifies that the migrations create the unique slug index, the boundary values of the overlap rule (13 cases incl. back-to-back showtimes) against the real query, that cancelled showtimes do not block a hall, that a deleted movie stays in the database but is left out of the lists, that only an upcoming scheduled showtime blocks a delete, that a hall name is unique per cinema (migration V003), that `app.seed-data=false` inserts no demo data, that V004 tops up upcoming demo showtimes without duplicates (and does nothing when the seed is off or the demo data is missing), and that the liveness probe does not include MongoDB while the readiness probe does. |
 | Postman/Newman | API test of all REST endpoints against a running service |
 | `BookingCatalogCooperationTest` (in `System-Tests/`) | system-level cooperation test: the real booking-service and catalog-service images together, booking gets seat map, seat types and prices from catalog over gRPC; covers 404, a cancelled showtime and a deleted movie (tombstone) |
 

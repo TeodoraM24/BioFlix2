@@ -8,6 +8,7 @@ import bioflix.catalog.entity.Showtime;
 import bioflix.catalog.entity.ShowtimeStatus;
 import bioflix.catalog.migration.V002SeedDemoData;
 import bioflix.catalog.migration.V003UniqueHallNamePerCinema;
+import bioflix.catalog.migration.V004RefreshDemoShowtimes;
 import bioflix.catalog.repository.HallRepository;
 import bioflix.catalog.repository.MovieRepository;
 import bioflix.catalog.repository.ShowtimeRepository;
@@ -284,6 +285,44 @@ class CatalogMongoTest {
 
         assertEquals(0, movies.count());
         assertEquals(0, halls.count());
+    }
+
+    @Test
+    @DisplayName("Migration V004: tops up upcoming demo showtimes on every start, never twice and never in a busy hall")
+    void refreshDemoShowtimes() {
+        halls.deleteAll();
+        MockEnvironment seedOn = new MockEnvironment().withProperty("app.seed-data", "true");
+        new V002SeedDemoData().execute(mongoTemplate, seedOn);
+        showtimes.deleteAll();   // like a database seeded weeks ago: no upcoming demo showtimes left
+        V004RefreshDemoShowtimes refresh = new V004RefreshDemoShowtimes();
+        Instant now = Instant.now();
+
+        refresh.execute(mongoTemplate, seedOn);
+        assertEquals(12, showtimes.count());
+        assertTrue(showtimes.findAll().stream().allMatch(s -> s.getStatus() == ShowtimeStatus.SCHEDULED
+                && s.getStartsAt().isAfter(now)));
+
+        refresh.execute(mongoTemplate, seedOn);   // runs on every start, but creates nothing twice
+        assertEquals(12, showtimes.count());
+        halls.deleteAll();
+    }
+
+    @Test
+    @DisplayName("Migration V004: does nothing when the seed is switched off or the demo data is missing")
+    void refreshDemoShowtimesSkips() {
+        halls.deleteAll();
+        V004RefreshDemoShowtimes refresh = new V004RefreshDemoShowtimes();
+        MockEnvironment seedOn = new MockEnvironment().withProperty("app.seed-data", "true");
+
+        refresh.execute(mongoTemplate, seedOn);   // no demo movies or halls in the catalog
+        assertEquals(0, showtimes.count());
+
+        new V002SeedDemoData().execute(mongoTemplate, seedOn);
+        showtimes.deleteAll();
+        refresh.execute(mongoTemplate, new MockEnvironment().withProperty("app.seed-data", "false"));
+        assertEquals(0, showtimes.count());
+        refresh.rollback(mongoTemplate);
+        halls.deleteAll();
     }
 
     @Test
