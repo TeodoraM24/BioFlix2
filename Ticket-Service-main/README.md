@@ -90,7 +90,7 @@ Manifester i [`kubernetes/`](kubernetes) – samme opbygning som de andre servic
 ```bash
 kubectl apply -f kubernetes/ticket-mongo -f kubernetes/ticket-service
 ```
-Forudsætter den fælles RabbitMQ (Service `rabbitmq`) fra infrastrukturen. Image'et `umairtafail/ticket-service:latest` pushes af CI.
+Forudsætter den fælles RabbitMQ (Service `rabbitmq`) fra infrastrukturen. Image'et `tmil24/ticket-service:latest` pushes af CI.
 
 ## Kør med Docker Compose
 Starter ticket-service, MongoDB og RabbitMQ i containere (bygger image'et ud fra `Dockerfile`):
@@ -174,6 +174,6 @@ GitHub Actions ([`.github/workflows/ticket-service.yml`](../.github/workflows/ti
 2. **Validate AsyncAPI** – validerer `docs/asyncapi.yaml`.
 3. **Validate Kubernetes manifests** – kubeconform tjekker `kubernetes/` mod Kubernetes' skemaer.
 4. **Postman API tests** – starter servicen med seed-data mod MongoDB og RabbitMQ og kører Postman-collectionen med Newman.
-5. **Build and push image** – kun på `main` og kun hvis 1–4 er grønne: bygger image'et og pusher `ticket-service:latest` og `ticket-service:<commit>` til Docker Hub (secrets `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN`, de samme som de andre services bruger).
+5. **Build and push image** – kun på `main` og kun hvis 1–4 er grønne: bygger image'et og pusher `ticket-service:latest` og `ticket-service:<commit>` til Docker Hub (secrets `DOCKERHUB_USERNAME_TEODORA`/`DOCKERHUB_TOKEN_TEODORA` – samme konto som catalog – så image'et havner på `tmil24/ticket-service`, som Kubernetes-deploymentet henter).
 
 Fejler et trin, fejler pipelinen.

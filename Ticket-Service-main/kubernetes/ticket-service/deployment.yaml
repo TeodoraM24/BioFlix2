@@ -23,10 +23,13 @@ spec:
         prometheus.io/path: /actuator/prometheus
         prometheus.io/port: "8085"
     spec:
+      # The broker's Service is called "rabbitmq", so Kubernetes would inject RABBITMQ_PORT=tcp://... and confuse
+      # Spring Boot. Same setting as the other services.
+      enableServiceLinks: false
       containers:
         - name: ticket-service
-          # Docker Hub image pushed by .github/workflows/ticket-service.yml (must match DOCKERHUB_USERNAME in CI)
-          image: umairtafail/ticket-service:latest
+          # Docker Hub image pushed by .github/workflows/ticket-service.yml (DOCKERHUB_USERNAME_TEODORA in CI)
+          image: tmil24/ticket-service:latest
           imagePullPolicy: Always
           ports:
             - name: http
