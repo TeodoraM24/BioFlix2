@@ -151,7 +151,23 @@ there. Each service's README describes `kubectl apply -R -f kubernetes` and `kub
 
 **Shared infrastructure** (RabbitMQ and Mailpit) is in `infrastructure/kubernetes/` and must be applied **before** the
 services, otherwise the services that use RabbitMQ cannot connect. The monitoring stack is in `monitoring/kubernetes/`
-(see below). **Not yet decided in the group:** a deploy script that starts the whole system locally.
+(see below).
+
+**Deploy everything with one command** – `DeployBioFlix.java` in the repo root does the steps in the right order
+(RabbitMQ + Mailpit → all 7 services → KEDA + email-function → monitoring), waits until every service is ready and prints the addresses.
+The images are pulled from Docker Hub (what CI pushed), so this tests the deployed version of the system.
+Only Docker Desktop with Kubernetes turned on, `kubectl` and Java 17+ are needed. It only ever talks to the
+`docker-desktop` cluster.
+
+```bash
+java DeployBioFlix.java                # deploy everything and wait (same as "up")
+java DeployBioFlix.java status         # pods, autoscalers and addresses
+java DeployBioFlix.java logs booking-service
+java DeployBioFlix.java stop           # all pods to 0 – data is kept; "up" starts them again
+java DeployBioFlix.java reset          # delete everything incl. all databases (asks first)
+```
+
+Or step by step by hand:
 
 ```bash
 kubectl apply -f infrastructure/kubernetes/
