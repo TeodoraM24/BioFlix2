@@ -160,7 +160,8 @@ prøves igen ikke blokerer de andre. Hver consumer bruger to DB-forbindelser (in
 ## REST-endpoints
 Gatewayen validerer tokenet (via user-service) og sender `X-User-Id` (UUID) og `X-User-Role` videre.
 API’et er versioneret i stien (`/api/v1/...`). Swagger UI: http://localhost:8086/swagger-ui.html
-(OpenAPI-JSON: `/v3/api-docs`).
+(OpenAPI-JSON: `/v3/api-docs`). Events og e-mail-jobs er beskrevet i AsyncAPI: [`docs/asyncapi.yaml`](docs/asyncapi.yaml)
+– kan vises i [AsyncAPI Studio](https://studio.asyncapi.com).
 
 | Metode | Sti | Adgang |
 |---|---|---|

@@ -169,7 +169,8 @@ Alle kræver `Authorization: Bearer <token>`. API’et er versioneret i stien (`
 ikke er bagudkompatibel kommer som `/api/v2/...` ved siden af v1, så klienter kan skifte i deres eget tempo.
 
 Swagger UI: http://localhost:8081/swagger-ui.html (OpenAPI-JSON: `/v3/api-docs`). Klik *Authorize* og indsæt et
-token fra `POST /api/v1/dev/token` for at prøve endpoints direkte.
+token fra `POST /api/v1/dev/token` for at prøve endpoints direkte. Events (`user.*`) er beskrevet i AsyncAPI:
+[`docs/asyncapi.yaml`](docs/asyncapi.yaml) – kan vises i [AsyncAPI Studio](https://studio.asyncapi.com).
 
 | Metode | Sti | Adgang |
 |---|---|---|

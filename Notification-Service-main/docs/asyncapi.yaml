@@ -1,0 +1,552 @@
+asyncapi: 3.0.0
+info:
+  title: Notification Service – events and e-mail jobs
+  version: 1.0.0
+  description: |
+    Message-based API of notification-service (BioFlix), including the queues it shares with the serverless
+    e-mail function (Email-Function).
+
+    **1. Domain events (consumed).** Notification listens to the shared RabbitMQ topic exchange `cinema.events`
+    through one durable queue, `notification-service.events`, bound to the routing keys `user.*`,
+    `booking.confirmed`, `booking.cancelled`, `payment.*` and `ticket.issued`. `booking.created` is deliberately
+    not subscribed: there is nothing to tell the customer yet. Notification publishes **no** domain events.
+
+    | Event | Producer | What Notification does |
+    |---|---|---|
+    | user.registered | user-service | Saves the contact details, sends a welcome e-mail |
+    | user.updated | user-service | Replaces its copy of the contact details |
+    | user.deleted | user-service | Anonymises its copy; later updates for the user are ignored |
+    | booking.confirmed | booking-service | Booking confirmation |
+    | booking.cancelled | booking-service | Cancellation, with a refund note if `wasPaid` |
+    | payment.completed | payment-service | Receipt |
+    | payment.failed | payment-service | Payment failed |
+    | payment.refunded | payment-service | Refund confirmation |
+    | ticket.issued | ticket-service | The tickets, with one QR code (PNG) per ticket attached |
+
+    The schemas below list only the fields Notification reads; unknown fields are ignored. The full schemas are
+    in the producers' own AsyncAPI documents (`<Service>/docs/asyncapi.yaml`).
+
+    **2. E-mail jobs (Notification ↔ Email-Function).** With `MAIL_DELIVERY=queue` (Kubernetes), Notification
+    does not send e-mails itself. It puts each e-mail as a job on `notification-service.email-jobs` and marks
+    the notification DISPATCHED. The Email-Function – a plain Java console application started by a KEDA
+    ScaledJob while jobs are waiting – sends it over SMTP and reports SENT or FAILED on
+    `notification-service.email-results`. With `MAIL_DELIVERY=direct` (Docker Compose, tests) Notification sends
+    over SMTP itself, and these two queues stay empty. Both queues are declared by Notification in both modes,
+    so they exist before KEDA starts watching them.
+
+    **Reliability**
+    - Idempotent consumer: each `eventId` is inserted into `processed_events` in the same transaction as its
+      handling; a redelivered or concurrently delivered copy is skipped. A unique key on
+      (event, channel, template) also guarantees at most one e-mail per event.
+    - Order: a `user.updated` older than the stored one (by `occurredAt`) is ignored, and a deleted user stays
+      deleted. A booking/payment/ticket event that arrives before the user's `user.registered` – so there is no
+      e-mail address yet – is retried until it can be sent. `userEmail` in the event, when present, is used first.
+    - Retries: 1 attempt + 4 retries with backoff (2, 4, 8, 16 s), then the notification is marked FAILED and the
+      message goes to `notification-service.events.dlq`.
+    - Never retried, straight to the dead-letter queue: not valid JSON, no `eventId`, no type, no `data`, or a
+      `version` higher than 1.
+    - E-mail jobs are published with publisher confirms. The Email-Function acknowledges a job only after its
+      result has been confirmed, so a job is never lost (at-least-once: an e-mail may in rare cases be sent twice).
+      A result is only applied to a notification that is still DISPATCHED, so a repeated or late result changes
+      nothing. Unreadable jobs or results go to `<queue>.dlq`.
+
+    Times are ISO-8601 UTC. Money is integer øre.
+
+defaultContentType: application/json
+
+servers:
+  rabbitmq:
+    host: rabbitmq:5672
+    protocol: amqp
+    protocolVersion: 0.9.1
+    description: Shared broker (docker-compose service / Kubernetes Service `rabbitmq`). Locally localhost:5672.
+
+channels:
+  notificationEvents:
+    address: notification-service.events
+    title: notification-service.events (queue)
+    description: |
+      Notification's own durable queue, bound to the topic exchange `cinema.events` with the routing keys
+      `user.*`, `booking.confirmed`, `booking.cancelled`, `payment.*` and `ticket.issued`.
+      Dead-letter exchange `notification-service.dlx` (direct) → `notification-service.events.dlq`.
+      3–10 parallel consumers.
+    messages:
+      userRegistered:
+        $ref: '#/components/messages/UserRegistered'
+      userUpdated:
+        $ref: '#/components/messages/UserUpdated'
+      userDeleted:
+        $ref: '#/components/messages/UserDeleted'
+      bookingConfirmed:
+        $ref: '#/components/messages/BookingConfirmed'
+      bookingCancelled:
+        $ref: '#/components/messages/BookingCancelled'
+      paymentCompleted:
+        $ref: '#/components/messages/PaymentCompleted'
+      paymentFailed:
+        $ref: '#/components/messages/PaymentFailed'
+      paymentRefunded:
+        $ref: '#/components/messages/PaymentRefunded'
+      ticketIssued:
+        $ref: '#/components/messages/TicketIssued'
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: notification-service.events
+          durable: true
+          exclusive: false
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+
+  notificationEventsDlq:
+    address: notification-service.events.dlq
+    title: notification-service.events.dlq (dead-letter queue)
+    description: |
+      Events that could never be handled (invalid, unsupported version) or still failed after the last retry.
+      Kept for inspection; the message is the original event, unchanged.
+    messages:
+      deadLetteredEvent:
+        $ref: '#/components/messages/DeadLetteredEvent'
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: notification-service.events.dlq
+          durable: true
+          exclusive: false
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+
+  emailJobs:
+    address: notification-service.email-jobs
+    title: notification-service.email-jobs (queue)
+    description: |
+      One message per e-mail, published to the default exchange with the queue name as routing key.
+      Read by the Email-Function (KEDA ScaledJob: polls every 5 s, one function per 20 waiting jobs, at most 5,
+      scales to zero). Dead-letter queue: `notification-service.email-jobs.dlq`.
+    messages:
+      emailJob:
+        $ref: '#/components/messages/EmailJob'
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: notification-service.email-jobs
+          durable: true
+          exclusive: false
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+
+  emailResults:
+    address: notification-service.email-results
+    title: notification-service.email-results (queue)
+    description: |
+      One result per job, published by the Email-Function to the default exchange with the queue name as
+      routing key. Dead-letter queue: `notification-service.email-results.dlq`.
+    messages:
+      emailResult:
+        $ref: '#/components/messages/EmailResult'
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: notification-service.email-results
+          durable: true
+          exclusive: false
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+
+operations:
+  receiveDomainEvents:
+    action: receive
+    channel:
+      $ref: '#/channels/notificationEvents'
+    summary: Keeps the recipients read model up to date and sends the customer an e-mail (and SMS if opted in).
+    description: Producers – user-service (user.*), booking-service (booking.confirmed, booking.cancelled),
+      payment-service (payment.*), ticket-service (ticket.issued).
+
+  deadLetterEvents:
+    action: send
+    channel:
+      $ref: '#/channels/notificationEventsDlq'
+    summary: RabbitMQ moves a rejected event here (through the dead-letter exchange notification-service.dlx).
+
+  sendEmailJob:
+    action: send
+    channel:
+      $ref: '#/channels/emailJobs'
+    summary: Hands one rendered e-mail to the Email-Function (MAIL_DELIVERY=queue only).
+    description: Consumer – Email-Function.
+
+  receiveEmailResult:
+    action: receive
+    channel:
+      $ref: '#/channels/emailResults'
+    summary: Updates the notification from DISPATCHED to SENT or FAILED.
+    description: Producer – Email-Function.
+
+components:
+  messages:
+    UserRegistered:
+      name: user.registered
+      title: user.registered
+      correlationId:
+        $ref: '#/components/correlationIds/envelope'
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            properties:
+              data:
+                $ref: '#/components/schemas/UserData'
+
+    UserUpdated:
+      name: user.updated
+      title: user.updated
+      correlationId:
+        $ref: '#/components/correlationIds/envelope'
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            properties:
+              data:
+                $ref: '#/components/schemas/UserData'
+
+    UserDeleted:
+      name: user.deleted
+      title: user.deleted
+      correlationId:
+        $ref: '#/components/correlationIds/envelope'
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            properties:
+              data:
+                type: object
+                required: [userId]
+                properties:
+                  userId: { type: string, format: uuid }
+
+    BookingConfirmed:
+      name: booking.confirmed
+      title: booking.confirmed
+      correlationId:
+        $ref: '#/components/correlationIds/envelope'
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            properties:
+              data:
+                type: object
+                required: [userId]
+                properties:
+                  bookingId: { type: string, format: uuid }
+                  userId: { type: string, format: uuid }
+                  userEmail: { type: string, format: email, description: Optional; used before the read model }
+                  showtimeId: { type: string }
+                  movieTitle: { type: string }
+                  cinemaName: { type: string }
+                  hallName: { type: string }
+                  startsAt: { type: string, format: date-time }
+                  seats:
+                    type: array
+                    items: { $ref: '#/components/schemas/Seat' }
+                  totalAmount: { type: integer, description: øre; if missing, the sum of the seat prices is used }
+                  currency: { type: string, examples: [DKK] }
+      examples:
+        - name: twoSeats
+          payload:
+            eventId: 2d4f6a8b-1c3e-4f5a-9b7d-0e2f4a6c8e1b
+            type: booking.confirmed
+            version: 1
+            occurredAt: '2026-12-01T18:32:10Z'
+            producer: booking-service
+            correlationId: 9f6c2a1e-7b3d-4c58-a1e2-3d4c5b6a7f80
+            data:
+              bookingId: 9f6c2a1e-7b3d-4c58-a1e2-3d4c5b6a7f80
+              userId: 11111111-1111-4111-8111-111111111111
+              showtimeId: 66f000000000000000000c01
+              movieTitle: Dune Part Two
+              hallName: Sal 3
+              startsAt: '2026-12-05T19:00:00Z'
+              seats:
+                - { row: F, number: 7, type: STANDARD, price: 13500 }
+                - { row: F, number: 8, type: STANDARD, price: 13500 }
+              totalAmount: 27000
+              currency: DKK
+
+    BookingCancelled:
+      name: booking.cancelled
+      title: booking.cancelled
+      correlationId:
+        $ref: '#/components/correlationIds/envelope'
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            properties:
+              data:
+                type: object
+                required: [userId]
+                properties:
+                  bookingId: { type: string, format: uuid }
+                  userId: { type: string, format: uuid }
+                  userEmail: { type: string, format: email }
+                  reason: { type: string, enum: [USER, PAYMENT_FAILED, EXPIRED, SHOWTIME_CANCELLED] }
+                  wasPaid: { type: boolean, description: true = the e-mail says a refund is on its way }
+                  movieTitle: { type: string }
+                  startsAt: { type: string, format: date-time }
+
+    PaymentCompleted:
+      name: payment.completed
+      title: payment.completed
+      correlationId:
+        $ref: '#/components/correlationIds/envelope'
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            properties:
+              data:
+                type: object
+                required: [userId]
+                properties:
+                  paymentId: { type: string }
+                  bookingId: { type: string }
+                  userId: { type: string, format: uuid }
+                  userEmail: { type: string, format: email }
+                  amount: { type: integer, description: øre }
+                  currency: { type: string }
+                  receiptNumber: { type: string }
+                  receiptUrl: { type: string, format: uri }
+
+    PaymentFailed:
+      name: payment.failed
+      title: payment.failed
+      correlationId:
+        $ref: '#/components/correlationIds/envelope'
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            properties:
+              data:
+                type: object
+                required: [userId]
+                properties:
+                  paymentId: { type: string }
+                  bookingId: { type: string }
+                  userId: { type: string, format: uuid }
+                  userEmail: { type: string, format: email }
+                  reason: { type: string }
+
+    PaymentRefunded:
+      name: payment.refunded
+      title: payment.refunded
+      correlationId:
+        $ref: '#/components/correlationIds/envelope'
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            properties:
+              data:
+                type: object
+                required: [userId]
+                properties:
+                  paymentId: { type: string }
+                  refundId: { type: string }
+                  bookingId: { type: string }
+                  userId: { type: string, format: uuid }
+                  userEmail: { type: string, format: email }
+                  amount: { type: integer, description: øre }
+                  currency: { type: string }
+
+    TicketIssued:
+      name: ticket.issued
+      title: ticket.issued
+      correlationId:
+        $ref: '#/components/correlationIds/envelope'
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            properties:
+              data:
+                type: object
+                required: [userId, tickets]
+                properties:
+                  bookingId: { type: string }
+                  userId: { type: string, format: uuid }
+                  userEmail: { type: string, format: email }
+                  movieTitle: { type: string }
+                  cinemaName: { type: string }
+                  hallName: { type: string }
+                  startsAt: { type: string, format: date-time }
+                  tickets:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        ticketNumber: { type: string }
+                        row: { type: string }
+                        number: { type: integer }
+                        qrToken:
+                          type: string
+                          description: Signed token. Notification draws the QR code from it (ZXing) and attaches it as a PNG.
+
+    DeadLetteredEvent:
+      name: dead-lettered event
+      title: Dead-lettered event
+      summary: The original message, unchanged, with RabbitMQ's x-death header added.
+      payload:
+        type: object
+        description: Any message from notification-service.events – often not a valid envelope.
+
+    EmailJob:
+      name: email-job
+      title: E-mail job
+      correlationId:
+        $ref: '#/components/correlationIds/job'
+      headers:
+        $ref: '#/components/schemas/JobProperties'
+      payload:
+        $ref: '#/components/schemas/EmailJob'
+      examples:
+        - name: ticketsWithQr
+          payload:
+            jobId: 4f3e2d1c-0b9a-4876-8543-210fedcba987
+            to: anna@example.com
+            subject: 'Your tickets for Dune Part Two'
+            body: '<p>Hi Anna, here are your tickets …</p>'
+            attachments:
+              - filename: BF-1A2B3C4D.png
+                contentType: image/png
+                content: iVBORw0KGgoAAAANSUhEUgAA…
+            correlationId: 9f6c2a1e-7b3d-4c58-a1e2-3d4c5b6a7f80
+
+    EmailResult:
+      name: email-result
+      title: E-mail result
+      correlationId:
+        $ref: '#/components/correlationIds/job'
+      payload:
+        $ref: '#/components/schemas/EmailResult'
+      examples:
+        - name: sent
+          payload:
+            jobId: 4f3e2d1c-0b9a-4876-8543-210fedcba987
+            status: SENT
+            providerMessageId: '<20261201183215.1@bioflix.local>'
+            attempts: 1
+        - name: failed
+          payload:
+            jobId: 4f3e2d1c-0b9a-4876-8543-210fedcba987
+            status: FAILED
+            error: 'Connection refused: mailpit:1025'
+            attempts: 3
+
+  correlationIds:
+    envelope:
+      description: The flow the event belongs to – the bookingId for booking, payment and ticket events, the userId for user events.
+      location: $message.payload#/correlationId
+    job:
+      description: The correlationId of the event that caused the e-mail, carried on as the AMQP correlation-id.
+      location: $message.header#/correlationId
+
+  schemas:
+    Envelope:
+      type: object
+      description: |
+        The shared envelope of every event on cinema.events. Notification requires eventId and data; if type is
+        missing, the routing key is used. Unknown fields are ignored.
+      required: [eventId, data]
+      properties:
+        eventId:
+          type: string
+          format: uuid
+          description: Stored in processed_events to skip duplicates.
+        type:
+          type: string
+          description: Event type, equal to the routing key.
+        version:
+          type: integer
+          maximum: 1
+          description: Schema version. Higher versions go to the dead-letter queue until Notification is upgraded.
+        occurredAt:
+          type: string
+          format: date-time
+          description: Used to ignore out-of-date user.updated events.
+        producer:
+          type: string
+        correlationId:
+          type: string
+          description: Saved with the notification and logged, for tracing.
+        data:
+          type: object
+
+    UserData:
+      type: object
+      required: [userId]
+      properties:
+        userId: { type: string, format: uuid }
+        email: { type: string, format: email }
+        fullName: { type: string }
+        phone: { type: string }
+        smsOptIn: { type: boolean }
+
+    Seat:
+      type: object
+      properties:
+        row: { type: string, examples: [F] }
+        number: { type: integer, minimum: 1 }
+        type: { type: string, enum: [STANDARD, VIP, WHEELCHAIR] }
+        price: { type: integer, description: øre }
+
+    JobProperties:
+      type: object
+      description: AMQP message properties of a job (not part of the JSON body).
+      properties:
+        messageId: { type: string, format: uuid, description: = jobId }
+        correlationId: { type: string }
+        contentType: { type: string, const: application/json }
+
+    EmailJob:
+      type: object
+      required: [jobId, to, subject]
+      properties:
+        jobId:
+          type: string
+          format: uuid
+          description: The id of the notification row; the result refers to it.
+        to: { type: string, format: email }
+        subject: { type: string }
+        body: { type: string, description: HTML }
+        attachments:
+          type: array
+          items:
+            type: object
+            required: [filename, contentType, content]
+            properties:
+              filename: { type: string }
+              contentType: { type: string, examples: [image/png] }
+              content: { type: string, contentEncoding: base64 }
+        correlationId: { type: string }
+
+    EmailResult:
+      type: object
+      required: [jobId, status]
+      properties:
+        jobId: { type: string, format: uuid }
+        status: { type: string, enum: [SENT, FAILED] }
+        providerMessageId: { type: string, description: Only when SENT }
+        error: { type: string, description: Only when FAILED; the last error, at most 1000 characters }
+        attempts: { type: integer, description: Send attempts made by the function (default at most 3) }

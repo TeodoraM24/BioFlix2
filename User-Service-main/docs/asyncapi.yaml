@@ -1,0 +1,267 @@
+asyncapi: 3.0.0
+info:
+  title: User Service – events
+  version: 1.0.0
+  description: |
+    Message-based API of user-service (BioFlix). All services share one RabbitMQ topic exchange,
+    `cinema.events`; the routing key is the event type (e.g. `user.registered`).
+
+    **User service is a pure producer.** It publishes one event per change to a user and consumes nothing.
+    Today the only consumer is notification-service, which keeps its own copy of the contact details
+    (a read model) so it can send e-mails while user-service is down.
+
+    | Event | When | data |
+    |---|---|---|
+    | **user.registered** | The first validated token from a new Auth0 identity creates the user | full profile |
+    | **user.updated** | `PUT /api/v1/users/me` changes at least one field (no event if nothing changed) | full profile |
+    | **user.deleted** | `DELETE /api/v1/users/me` or `DELETE /api/v1/users/{id}` (anonymisation) | only `userId` |
+
+    A role change (`PUT /api/v1/users/{id}/role`) publishes no event; no other service needs the role.
+
+    **Event-carried state transfer.** user.registered and user.updated always carry the full current profile,
+    never only the changed field, so a consumer can replace its copy without merging. user.deleted carries no
+    personal data at all.
+
+    **Reliability**
+    - Transactional outbox (`outbox_events`): the change to `users` and the event are written in the same
+      database transaction. A relay publishes waiting events every second, in the order they happened, and only
+      marks an event as published after RabbitMQ has confirmed it (publisher confirms). If one event fails,
+      the rest of the batch waits, so a later event never overtakes an earlier one.
+    - Rows are locked with `FOR UPDATE SKIP LOCKED`, so several replicas can run the relay without sending an
+      event twice. Delivery is still at-least-once (a crash between confirm and commit resends the event), so
+      consumers must be idempotent on `eventId`.
+    - If RabbitMQ is down, logins and profile changes still work; the events wait in the outbox. The number
+      waiting is exported as the metric `bioflix_outbox_pending`.
+    - Messages are persistent, with the AMQP properties `messageId` = `eventId`, `type` = event type and
+      `appId` = `user-service`.
+
+    **Ordering for consumers.** Events about one user are published in order, but a consumer can still see
+    them out of order after a retry or a redelivery. Use `occurredAt` to ignore an update older than the one
+    you have, and treat user.deleted as final.
+
+    Times are ISO-8601 UTC.
+
+defaultContentType: application/json
+
+servers:
+  rabbitmq:
+    host: rabbitmq:5672
+    protocol: amqp
+    protocolVersion: 0.9.1
+    description: Shared broker (docker-compose service / Kubernetes Service `rabbitmq`). Locally localhost:5672.
+
+channels:
+  userRegistered:
+    address: user.registered
+    title: user.registered
+    messages:
+      userRegistered:
+        $ref: '#/components/messages/UserRegistered'
+    bindings:
+      $ref: '#/components/channelBindings/cinemaEvents'
+
+  userUpdated:
+    address: user.updated
+    title: user.updated
+    messages:
+      userUpdated:
+        $ref: '#/components/messages/UserUpdated'
+    bindings:
+      $ref: '#/components/channelBindings/cinemaEvents'
+
+  userDeleted:
+    address: user.deleted
+    title: user.deleted
+    messages:
+      userDeleted:
+        $ref: '#/components/messages/UserDeleted'
+    bindings:
+      $ref: '#/components/channelBindings/cinemaEvents'
+
+operations:
+  publishUserRegistered:
+    action: send
+    channel:
+      $ref: '#/channels/userRegistered'
+    summary: A new user was created on first login.
+    description: Consumer – notification-service (saves the contact details, sends a welcome e-mail).
+
+  publishUserUpdated:
+    action: send
+    channel:
+      $ref: '#/channels/userUpdated'
+    summary: The user's profile changed; carries the full new profile.
+    description: Consumer – notification-service (replaces its copy of the contact details).
+
+  publishUserDeleted:
+    action: send
+    channel:
+      $ref: '#/channels/userDeleted'
+    summary: The user was deleted and anonymised; carries only the userId.
+    description: Consumer – notification-service (anonymises its copy and ignores later updates).
+
+components:
+  channelBindings:
+    cinemaEvents:
+      amqp:
+        is: routingKey
+        exchange:
+          name: cinema.events
+          type: topic
+          durable: true
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+
+  messages:
+    UserRegistered:
+      name: user.registered
+      title: user.registered
+      correlationId:
+        $ref: '#/components/correlationIds/userId'
+      payload:
+        $ref: '#/components/schemas/UserRegisteredEnvelope'
+      examples:
+        - name: newCustomer
+          payload:
+            eventId: 3c9a1d2e-5f6b-4a7c-8d9e-0f1a2b3c4d5e
+            type: user.registered
+            version: 1
+            occurredAt: '2026-12-01T18:00:00Z'
+            producer: user-service
+            correlationId: 11111111-1111-4111-8111-111111111111
+            data:
+              userId: 11111111-1111-4111-8111-111111111111
+              email: anna@example.com
+              fullName: Anna Jensen
+              smsOptIn: false
+
+    UserUpdated:
+      name: user.updated
+      title: user.updated
+      correlationId:
+        $ref: '#/components/correlationIds/userId'
+      payload:
+        $ref: '#/components/schemas/UserUpdatedEnvelope'
+      examples:
+        - name: addedPhoneAndSms
+          payload:
+            eventId: 7e2b4c6d-8a9f-4b1c-9d2e-3f4a5b6c7d8e
+            type: user.updated
+            version: 1
+            occurredAt: '2026-12-02T09:15:00Z'
+            producer: user-service
+            correlationId: 11111111-1111-4111-8111-111111111111
+            data:
+              userId: 11111111-1111-4111-8111-111111111111
+              email: anna@example.com
+              fullName: Anna Jensen
+              phone: '+4512345678'
+              smsOptIn: true
+
+    UserDeleted:
+      name: user.deleted
+      title: user.deleted
+      correlationId:
+        $ref: '#/components/correlationIds/userId'
+      payload:
+        $ref: '#/components/schemas/UserDeletedEnvelope'
+      examples:
+        - name: deleted
+          payload:
+            eventId: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+            type: user.deleted
+            version: 1
+            occurredAt: '2026-12-03T12:00:00Z'
+            producer: user-service
+            correlationId: 11111111-1111-4111-8111-111111111111
+            data:
+              userId: 11111111-1111-4111-8111-111111111111
+
+  correlationIds:
+    userId:
+      description: For user events the correlationId is the userId, so all events about one user can be found together.
+      location: $message.payload#/correlationId
+
+  schemas:
+    Envelope:
+      type: object
+      description: The envelope every message on cinema.events uses. Unknown fields must be ignored.
+      required: [eventId, type, version, occurredAt, producer, correlationId, data]
+      properties:
+        eventId:
+          type: string
+          format: uuid
+          description: Unique per event – consumers store it to skip duplicates. Also the AMQP messageId.
+        type:
+          type: string
+          description: Event type, equal to the routing key.
+        version:
+          type: integer
+          const: 1
+          description: Schema version of data. A breaking change increases it; new fields are only added.
+        occurredAt:
+          type: string
+          format: date-time
+          description: When the change happened (UTC). Consumers use it to ignore out-of-date events.
+        producer:
+          type: string
+          const: user-service
+        correlationId:
+          type: string
+          format: uuid
+          description: = userId
+        data:
+          type: object
+
+    UserProfile:
+      type: object
+      description: The full current profile. Fields that are not set (phone) are left out.
+      required: [userId, email, fullName, smsOptIn]
+      properties:
+        userId:
+          type: string
+          format: uuid
+          description: BioFlix's own user id (not the Auth0 subject).
+        email:
+          type: string
+          format: email
+        fullName:
+          type: string
+        phone:
+          type: string
+          description: Optional. Left out when the user has no phone number.
+        smsOptIn:
+          type: boolean
+          description: true = the user has agreed to receive SMS.
+
+    UserRegisteredEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            type: { const: user.registered }
+            data:
+              $ref: '#/components/schemas/UserProfile'
+
+    UserUpdatedEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            type: { const: user.updated }
+            data:
+              $ref: '#/components/schemas/UserProfile'
+
+    UserDeletedEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            type: { const: user.deleted }
+            data:
+              type: object
+              description: Only the id – a deleted user's personal data is never sent.
+              required: [userId]
+              properties:
+                userId: { type: string, format: uuid }
