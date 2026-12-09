@@ -2,6 +2,7 @@ package bioflix.ticket.service;
 
 import bioflix.ticket.entity.CancelledBooking;
 import bioflix.ticket.entity.Ticket;
+import bioflix.ticket.entity.TicketStatus;
 import bioflix.ticket.messaging.BookingConfirmed;
 import bioflix.ticket.messaging.BookingConfirmed.BookedSeat;
 import bioflix.ticket.outbox.OutboxService;
@@ -67,6 +68,15 @@ abstract class TicketServiceTestBase {
             return t;
         });
         lenient().when(ticketRepository.save(any(Ticket.class))).thenAnswer(inv -> inv.getArgument(0));
+        // Same semantics as the conditional MongoDB update: only a VALID ticket is changed.
+        lenient().when(ticketRepository.markScannedIfValid(anyString(), any())).thenAnswer(inv -> {
+            Ticket t = db.stream().filter(x -> x.getId().equals(inv.getArgument(0))).findFirst().orElse(null);
+            if (t == null || t.getStatus() != TicketStatus.VALID) {
+                return 0L;
+            }
+            t.markScanned();
+            return 1L;
+        });
         lenient().when(ticketRepository.findByBookingId(anyString())).thenAnswer(inv ->
                 db.stream().filter(t -> t.getBookingId().equals(inv.getArgument(0))).toList());
         lenient().when(ticketRepository.findById(anyString())).thenAnswer(inv ->

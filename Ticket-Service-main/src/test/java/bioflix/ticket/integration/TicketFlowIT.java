@@ -92,6 +92,39 @@ class TicketFlowIT {
         amqpAdmin.purgeQueue(RabbitConfig.DEAD_LETTER_QUEUE, false);
     }
 
+    @Test
+    void ticketCanOnlyBeScannedOnceEvenWhenScansRaceAgainstEachOther() throws Exception {
+        confirm("b-scan", seat("F", 7));
+        await().atMost(WAIT).until(() -> tickets("b-scan").size() == 1);
+        String id = tickets("b-scan").getFirst().getId();
+
+        // 10 scanners hit the same ticket at the same moment, straight against MongoDB
+        List<Thread> threads = new ArrayList<>();
+        java.util.concurrent.atomic.AtomicLong won = new java.util.concurrent.atomic.AtomicLong();
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        for (int i = 0; i < 10; i++) {
+            Thread t = new Thread(() -> {
+                try {
+                    start.await();
+                    won.addAndGet(ticketRepository.markScannedIfValid(id, Instant.now()));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            t.start();
+            threads.add(t);
+        }
+        start.countDown();
+        for (Thread t : threads) {
+            t.join();
+        }
+
+        assertThat(won.get()).as("scans that succeeded").isEqualTo(1);
+        Ticket ticket = ticketRepository.findById(id).orElseThrow();
+        assertThat(ticket.getStatus()).isEqualTo(TicketStatus.SCANNED);
+        assertThat(ticket.getScannedAt()).isNotNull();
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private void send(String type, String eventId, String bookingId, String dataJson) {

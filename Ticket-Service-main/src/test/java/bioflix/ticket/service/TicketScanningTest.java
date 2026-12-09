@@ -18,6 +18,9 @@ import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
 
 /** Scanning at the door: who may scan and which tickets are accepted. */
 class TicketScanningTest extends TicketServiceTestBase {
@@ -41,6 +44,22 @@ class TicketScanningTest extends TicketServiceTestBase {
         // Arrange
         Ticket ticket = existingTicket("b1", ALICE, "F7");
         service.scan(new ScanRequest(ticket.getQrToken(), null), ADMIN);
+
+        // Act
+        Throwable thrown = catchThrowable(() -> service.scan(new ScanRequest(ticket.getQrToken(), null), ADMIN));
+
+        // Assert
+        assertThat(thrown).isInstanceOf(ConflictException.class).hasMessageContaining("SCANNED");
+    }
+
+    @Test
+    void concurrentScanThatLosesTheRaceIsRejected() {
+        // Arrange: another pod scans the ticket after this scan has read it as VALID, but before it updates it
+        Ticket ticket = existingTicket("b1", ALICE, "F7");
+        when(ticketRepository.markScannedIfValid(eq(ticket.getId()), any())).thenAnswer(inv -> {
+                    ticket.markScanned();   // the other scan wins
+                    return 0L;
+                });
 
         // Act
         Throwable thrown = catchThrowable(() -> service.scan(new ScanRequest(ticket.getQrToken(), null), ADMIN));

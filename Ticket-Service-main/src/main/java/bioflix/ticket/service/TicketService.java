@@ -21,6 +21,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
@@ -145,8 +146,14 @@ public class TicketService {
         if (ticket.getStatus() != TicketStatus.VALID) {
             throw new ConflictException("Ticket " + ticket.getTicketNumber() + " is " + ticket.getStatus());
         }
-        ticket.markScanned();
-        return TicketResponse.from(ticketRepository.save(ticket));
+        // The check above gives a clear error in the normal case; the conditional update is the real guarantee.
+        // If another scan (or a void) changed the ticket since we read it, nothing is updated here.
+        if (ticketRepository.markScannedIfValid(ticket.getId(), Instant.now()) == 0) {
+            TicketStatus now = ticketRepository.findById(ticket.getId()).map(Ticket::getStatus).orElse(ticket.getStatus());
+            throw new ConflictException("Ticket " + ticket.getTicketNumber() + " is " + now);
+        }
+        return ticketRepository.findById(ticket.getId()).map(TicketResponse::from)
+                .orElseThrow(() -> new NotFoundException("Ticket " + ticket.getTicketNumber() + " not found"));
     }
 
     // ---------------------------------------------------------------- queries
