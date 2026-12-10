@@ -1,81 +1,77 @@
 # payment-service
 
-Betalinger via Stripe Checkout (hosted), refunderinger og kvitteringer. Port **8084**, PostgreSQL `payments_db`.
-Taler med resten via RabbitMQ (`cinema.events`).
+Payments via Stripe Checkout (hosted), refunds and receipts. Port **8084**, PostgreSQL `payments_db`.
+Talks to the other services through RabbitMQ (`cinema.events`).
 
-- **REST API v1:** `/api/v1/payments` – Swagger UI på `/swagger-ui.html`, OpenAPI-spec på `/v3/api-docs`.
-- **Events:** [`docs/asyncapi.yaml`](docs/asyncapi.yaml) (AsyncAPI 3.0) – hvad vi publicerer og lytter på.
-- **Logs:** hver linje har `[payment-service,<bookingId>]` – samme correlationId som i booking-service og i eventene.
-- **Metrics:** `/actuator/prometheus` med forretningsmetrikkerne `bioflix_payments{status=...}` (betalinger pr. status,
-  talt i databasen) og `bioflix_outbox_pending` (events, RabbitMQ endnu ikke har bekræftet).
+- **REST API v1:** `/api/v1/payments` – Swagger UI at `/swagger-ui.html`, OpenAPI spec at `/v3/api-docs`.
+- **Events:** [`docs/asyncapi.yaml`](docs/asyncapi.yaml) (AsyncAPI 3.0) – what we publish and listen to.
+- **Logs:** every line has `[payment-service,<bookingId>]` – the same correlationId as in booking-service and in the events.
+  In Kubernetes the log is JSON (`LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`), and the correlationId is the field `correlationId`.
+- **Metrics:** `/actuator/prometheus` with the business metrics `bioflix_payments{status=...}` (payments per status,
+  counted in the database) and `bioflix_outbox_pending` (events RabbitMQ has not confirmed yet).
 
-## Kør lokalt med rigtig Stripe (testnøgler – standard)
-1. Opret en gratis Stripe-konto, slå **Test mode** til og kopiér `sk_test_...` (Developers → API keys).
-2. Installér Stripe CLI og videresend webhooks:
-   ```
-   stripe login
-   stripe listen --forward-to localhost:8084/api/v1/payments/webhook/stripe
-   ```
-   Kopiér den `whsec_...`, den skriver ud. Kører hele systemet med `docker compose`, har payment-service ingen port
-   på din maskine – send så webhooks gennem gatewayen: `--forward-to localhost:8090/api/v1/payments/webhook/stripe`.
-3. Sæt i Run Configuration (aldrig i Git) – eller, med `docker compose`, i en `.env`-fil i roden af repoet
-   (`STRIPE_ENABLED=true` + de to nøgler; `.env` er i `.gitignore`):
-   ```
-   STRIPE_SECRET_KEY=sk_test_...
-   STRIPE_WEBHOOK_SECRET=whsec_...
-   ```
-4. Betal med testkortet `4242 4242 4242 4242`, en vilkårlig fremtidig dato og CVC.
+## Dev mode (how we run it)
+We do not use real Stripe. payment-service runs in **dev mode** (`STRIPE_ENABLED=false`): Stripe is never called,
+and no Stripe account or keys are needed. The payment is simulated instead – the frontend shows the
+"Simulate payment" buttons, which call:
 
-Servicen starter ikke, hvis Stripe er slået til, og nøglerne mangler (tydelig fejlbesked).
+`POST /api/v1/payments/dev/{bookingId}/succeed` or `/fail`
 
-### Uden Stripe-konto (dev-mode)
-`STRIPE_ENABLED=false`: ingen kald til Stripe. Simulér resultatet i stedet:
-`POST /api/v1/payments/dev/{bookingId}/succeed` eller `/fail`.
+| Where | Dev mode set by |
+|---|---|
+| `docker compose` | `STRIPE_ENABLED: ${STRIPE_ENABLED:-false}` in `docker-compose.yml` |
+| Kubernetes | `STRIPE_ENABLED: "false"` in `kubernetes/payment-service/deployment.yaml` |
+| On its own (IntelliJ / `mvn spring-boot:run`) | Set `STRIPE_ENABLED=false` in the Run Configuration – the default in `application.yml` is `true`, and then the service does not start without Stripe keys |
 
-| Variabel | Standard | |
+The Stripe Checkout and webhook integration is still in the code behind `STRIPE_ENABLED` (see Flow), but it is not
+used in the project.
+
+| Variable | Default | |
 |---|---|---|
-| `DB_HOST` / `DB_PORT` / `DB_NAME` | localhost / 5432 / payments_db | Tabeller oprettes af **Flyway** |
+| `DB_HOST` / `DB_PORT` / `DB_NAME` | localhost / 5432 / payments_db | Tables are created by **Flyway** |
 | `RABBITMQ_HOST` / `RABBITMQ_PORT` | localhost / 5672 | |
-| `STRIPE_ENABLED` | true | |
-| `STRIPE_SUCCESS_URL` / `STRIPE_CANCEL_URL` | localhost:5173/booking/... | `{BOOKING_ID}` erstattes |
-| `STRIPE_CHECKOUT_VALID_FOR` | 30m | Stripe kræver mindst 30 minutter |
+| `STRIPE_ENABLED` | true | Set to `false` (dev mode) – done in docker compose and Kubernetes |
+| `STRIPE_SUCCESS_URL` / `STRIPE_CANCEL_URL` | localhost:5173/booking/... | `{BOOKING_ID}` is replaced |
+| `STRIPE_CHECKOUT_VALID_FOR` | 30m | Stripe requires at least 30 minutes |
 
 ## Flow
-1. `booking.created` → betaling `PENDING` (ingen Stripe-kald endnu).
-2. Klienten kalder `GET /api/v1/payments/booking/{bookingId}` → Stripe Checkout-link oprettes (gyldigt 30 min)
-   og vises i `checkoutUrl`. 404 lige efter bookingen = eventet er ikke nået frem endnu, prøv igen.
-3. Webhook `checkout.session.completed` → `COMPLETED` + `payment.completed` (Booking bekræfter).
-   `checkout.session.expired` (det aktuelle link) / `async_payment_failed` → `FAILED` + `payment.failed`.
-4. `booking.cancelled` → betalt: refundering (`REFUNDED` + `payment.refunded`). Ikke betalt: `CANCELLED`,
-   og Checkout-siden lukkes i Stripe.
-5. **Betaling efter annullering** (kunden betalte, lige da bookingen udløb): refunderes med det samme
-   (`PAID_AFTER_CANCEL`), og der sendes kun `payment.refunded`.
+1. `booking.created` → payment `PENDING` (no Stripe call yet).
+2. The client calls `GET /api/v1/payments/booking/{bookingId}` → a Stripe Checkout link is created (valid for 30 min)
+   and returned in `checkoutUrl`. A 404 right after the booking means the event has not arrived yet – try again.
+3. Webhook `checkout.session.completed` → `COMPLETED` + `payment.completed` (Booking confirms).
+   `checkout.session.expired` (the current link) / `async_payment_failed` → `FAILED` + `payment.failed`.
+4. `booking.cancelled` → paid: refund (`REFUNDED` + `payment.refunded`). Not paid: `CANCELLED`,
+   and the Checkout page is closed in Stripe.
+5. **Payment after cancellation** (the customer paid just as the booking expired): refunded immediately
+   (`PAID_AFTER_CANCEL`), and only `payment.refunded` is sent.
 
-Stripe-webhooks gemmes i `stripe_webhook_events`, så Stripes genforsøg ignoreres. Refunderinger sendes med en
-idempotency key, så samme betaling aldrig refunderes to gange.
+In dev mode steps 2–3 are replaced by the `/dev/{bookingId}/succeed|fail` endpoints; the rest of the flow is the same.
+
+Stripe webhooks are stored in `stripe_webhook_events`, so Stripe's retries are ignored. Refunds are sent with an
+idempotency key, so the same payment is never refunded twice.
 
 ## Endpoints (API v1)
-`X-User-Id` (UUID) og `X-User-Role` sættes af gateway'en. Fuld beskrivelse i Swagger UI: `http://localhost:8084/swagger-ui.html`.
+`X-User-Id` (UUID) and `X-User-Role` are set by the gateway. Full description in Swagger UI: `http://localhost:8084/swagger-ui.html`.
 
-| Metode | Sti | Beskrivelse |
+| Method | Path | Description |
 |---|---|---|
-| GET | `/api/v1/payments/booking/{bookingId}` | Betalingen + `checkoutUrl` (ejeren eller ADMIN) |
-| GET | `/api/v1/payments/me` | Mine betalinger |
-| GET | `/api/v1/payments?status=&limit=` | Alle betalinger – kræver `X-User-Role: ADMIN` |
-| POST | `/api/v1/payments/webhook/stripe` | Stripe webhooks (signaturen tjekkes) |
-| POST | `/api/v1/payments/dev/{bookingId}/succeed\|fail` | Kun i dev-mode |
+| GET | `/api/v1/payments/booking/{bookingId}` | The payment + `checkoutUrl` (the owner or ADMIN) |
+| GET | `/api/v1/payments/me` | My payments |
+| GET | `/api/v1/payments?status=&limit=` | All payments – requires `X-User-Role: ADMIN` |
+| POST | `/api/v1/payments/webhook/stripe` | Stripe webhooks (the signature is checked) |
+| POST | `/api/v1/payments/dev/{bookingId}/succeed\|fail` | Dev mode only |
 
-**Versionering:** en ændring, der ikke er bagudkompatibel, får en ny sti (`/api/v2/...`), mens v1 kører videre et stykke
-tid. De gamle stier uden version (`/api/payments/...`) virker stadig med præcis samme svar, indtil gateway'en og
-frontenden er flyttet til v1 – de står ikke i OpenAPI-spec'en, så nye klienter bruger v1.
+**Versioning:** a change that is not backwards compatible gets a new path (`/api/v2/...`), while v1 keeps running for
+a while. The gateway and the frontend use `/api/v1/payments`. The old paths without a version (`/api/payments/...`)
+still work with exactly the same responses (for old clients) – they are not in the OpenAPI spec, so new clients use v1.
 
-**Correlation id:** send evt. `X-Correlation-Id`; når bookingen er kendt, bruges bookingId (som i eventene).
+**Correlation id:** optionally send `X-Correlation-Id`; once the booking is known, the bookingId is used (as in the events).
 
 ## Events (`cinema.events`, envelope `{eventId, type, version, occurredAt, producer, correlationId, data}`)
-Lytter på kø `payment-service.booking-events` (`booking.created`, `booking.cancelled`) – idempotent via
-`processed_events`, dead-letter i `payment-service.dead-letter`.
+Listens on the queue `payment-service.booking-events` (`booking.created`, `booking.cancelled`) – idempotent through
+`processed_events`, dead-letter in `payment-service.dead-letter`.
 
-Publicerer via outbox (correlationId = bookingId):
+Publishes through the outbox (correlationId = bookingId):
 
 | Event | data |
 |---|---|
@@ -84,47 +80,37 @@ Publicerer via outbox (correlationId = bookingId):
 | `payment.refunded` | paymentId, refundId, bookingId, userId, amount, currency |
 
 ## Tests
-`mvn verify` (kræver Docker Desktop til integrationstesten). Stripe kaldes aldrig, så der skal ingen nøgler til.
+`mvn verify` (needs Docker Desktop for the integration test). Stripe is never called, so no keys are needed.
 
-| Slags | Klasser |
+| Kind | Classes |
 |---|---|
 | Unit (Mockito) | `PaymentServiceTest`, `StripeWebhookServiceTest`, `BookingEventListenerTest`, `OutboxRelayTest`, `OutboxServiceTest` |
-| Entity/regler | `PaymentTest`, `StripePropertiesTest` |
-| Stripe uden netværk | `StripeGatewayTest` – dev-mode, opstartstjek og webhooks, vi selv signerer præcis som Stripe (HMAC-SHA256) |
-| Web | `PaymentControllerTest` (`@WebMvcTest`, v1 + gamle stier), `CorrelationIdFilterTest` |
-| Integration | `PaymentFlowIntegrationTest` – Postgres + RabbitMQ i Testcontainers |
+| Entity/rules | `PaymentTest`, `StripePropertiesTest` |
+| Stripe without network | `StripeGatewayTest` – dev mode, startup check, and webhooks we sign ourselves exactly like Stripe (HMAC-SHA256) |
+| Web | `PaymentControllerTest` (`@WebMvcTest`, v1 + old paths), `CorrelationIdFilterTest` |
+| Metrics | `PaymentMetricsTest` – `bioflix_payments{status}` and `bioflix_outbox_pending` |
+| Integration | `PaymentFlowIntegrationTest` – Postgres + RabbitMQ in Testcontainers |
 
-JaCoCo laver coverage-rapporten i `mvn verify`; SonarCloud (projekt `teodoram24_payment-service`) bruger den.
+JaCoCo creates the coverage report in `mvn verify`; SonarCloud (project `teodoram24_payment-service`) uses it.
 
 ## CI
-`.github/workflows/payment-service.yml` (i roden af monorepoet): `test` → `static-analysis` (SonarCloud, quality
-gate skal bestå) → `build-push-image` (kun på `main`), som pusher `umairtafail/payment-service:latest` og `:<sha>`.
-Secrets: `SONAR_TOKEN`, `DOCKERHUB_USERNAME_UMAIR`, `DOCKERHUB_TOKEN_UMAIR`. Stripe-nøglerne skal **ikke** i CI.
+`.github/workflows/payment-service.yml` (in the root of the monorepo): `test` → `static-analysis` (SonarCloud, the
+quality gate must pass) → `build-push-image` (only on `main`), which pushes `umairtafail/payment-service:latest` and
+`:<sha>`. Secrets: `SONAR_TOKEN`, `DOCKERHUB_USERNAME_UMAIR`, `DOCKERHUB_TOKEN_UMAIR`. No Stripe keys in CI.
 
 ## Kubernetes (Docker Desktop)
-| Fil | Indhold |
+| File | Contents |
 |---|---|
-| `kubernetes/payment-service/deployment.yaml` | 2 pods, probes (`/actuator/health/readiness` og `/liveness`), Prometheus-annotationer, JSON-logs |
-| `kubernetes/payment-service/service.yaml` | **ClusterIP** på 8084 – kun gatewayen må kunne nå servicen |
-| `kubernetes/payment-service/hpa.yaml` | Autoscaling 2–5 pods ved CPU over 70 % (kræver metrics-server) |
-| `kubernetes/payment-service/secret.yaml` | DB-brugernavn og -kode (`payment-service-secret`) |
-| `kubernetes/payment-postgres/` | Postgres 17 med en PersistentVolumeClaim på 1 Gi |
+| `kubernetes/payment-service/deployment.yaml` | 2 pods, probes (`/actuator/health/readiness` and `/liveness`), Prometheus annotations, JSON logs |
+| `kubernetes/payment-service/service.yaml` | **ClusterIP** on 8084 – only the gateway should reach the service |
+| `kubernetes/payment-service/hpa.yaml` | Autoscaling 2–5 pods at CPU above 70 % (needs metrics-server) |
+| `kubernetes/payment-service/secret.yaml` | DB username and password (`payment-service-secret`) |
+| `kubernetes/payment-postgres/` | Postgres 17 with a 1 Gi PersistentVolumeClaim |
 
-Flere pods er sikre: outbox-relayet bruger `FOR UPDATE SKIP LOCKED`, consumerne er idempotente (`processed_events`),
-og Stripe-webhooks dedupliceres i `stripe_webhook_events`. Imaget er `umairtafail/payment-service:latest` fra CI.
+Several pods are safe: the outbox relay uses `FOR UPDATE SKIP LOCKED`, the consumers are idempotent
+(`processed_events`), and Stripe webhooks are de-duplicated in `stripe_webhook_events`. The image is
+`umairtafail/payment-service:latest` from CI.
 
-I Kubernetes kører payment-service som standard i **dev mode** (`STRIPE_ENABLED=false`), ligesom i docker compose –
-der skal ingen Stripe-konto til, og frontenden viser "Simulate payment"-knapperne. Til rigtig Stripe (test mode)
-lægges nøglerne i en Secret, der oprettes i hånden (aldrig i Git), og `STRIPE_ENABLED` sættes til `"true"` i
-`deployment.yaml`:
-```
-kubectl create secret generic stripe-keys \
-  --from-literal=STRIPE_SECRET_KEY=sk_test_... \
-  --from-literal=STRIPE_WEBHOOK_SECRET=whsec_...
-kubectl apply -R -f kubernetes
-```
-Stripe CLI på din egen maskine (servicen er ClusterIP, så brug en midlertidig port-forward):
-```
-kubectl port-forward svc/payment-service 8084:8084
-stripe listen --forward-to localhost:8084/api/v1/payments/webhook/stripe
-```
+In Kubernetes payment-service runs in **dev mode** (`STRIPE_ENABLED: "false"`), just like in docker compose – no
+Stripe account is needed, and the frontend shows the "Simulate payment" buttons. The Stripe keys in `deployment.yaml`
+are `optional`, so the pod starts without them.
