@@ -1,11 +1,13 @@
 # CI/CD for ticket-service
 #  1. test:        unit tests, integration tests (Testcontainers: MongoDB + RabbitMQ), static analysis
 #                  (SpotBugs + FindSecBugs) and coverage (JaCoCo) – all through `mvn verify`. Any failure fails the pipeline.
-#  2. asyncapi:    validates the AsyncAPI document for the service's events
-#  3. kubernetes:  validates the Kubernetes manifests against the Kubernetes schemas
-#  4. api-tests:   starts the service (seed profile) against MongoDB + RabbitMQ and runs the Postman collection
+#  2. static-analysis: SonarCloud scan, like the other services. Fails the pipeline if the quality gate fails.
+#                  SonarCloud project key: teodoram24_ticket-service. Repo secret: SONAR_TOKEN
+#  3. asyncapi:    validates the AsyncAPI document for the service's events
+#  4. kubernetes:  validates the Kubernetes manifests against the Kubernetes schemas
+#  5. api-tests:   starts the service (seed profile) against MongoDB + RabbitMQ and runs the Postman collection
 #                  with Newman – the REST API tested from the outside, like catalog-service does.
-#  5. build-push-image: builds the Docker image and pushes it to Docker Hub (only on main, only if 1–4 pass).
+#  6. build-push-image: builds the Docker image and pushes it to Docker Hub (only on main, only if 1–5 pass).
 #                  Repo secrets: DOCKERHUB_USERNAME_TEODORA and DOCKERHUB_TOKEN_TEODORA – the image goes to
 #                  tmil24/ticket-service (Teodora's account, like catalog), which is what kubernetes/ticket-service/deployment.yaml pulls.
 #                  (The generic DOCKERHUB_USERNAME pushed to another account, so Kubernetes could not find the image.)
@@ -68,6 +70,38 @@ jobs:
             Ticket-Service-main/target/spotbugsXml.xml
             Ticket-Service-main/target/site/jacoco/
           retention-days: 7
+
+  # SonarCloud (same setup as the other services). SpotBugs + FindSecBugs still run in the test job above.
+  static-analysis:
+    name: SonarCloud
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: Ticket-Service-main
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # SonarCloud needs the full history
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: Ticket-Service-main/pom.xml
+      - name: SonarCloud scan
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: >
+          mvn -B -ntp verify
+          org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
+          -Dsonar.projectKey=teodoram24_ticket-service
+          -Dsonar.projectName=ticket-service
+          -Dsonar.organization=teodoram24
+          -Dsonar.host.url=https://sonarcloud.io
+          -Dsonar.qualitygate.wait=true
+          -Dsonar.coverage.exclusions='**/TicketServiceApplication.java,**/config/**'
 
   asyncapi:
     name: Validate AsyncAPI
@@ -150,7 +184,7 @@ jobs:
 
   build-push-image:
     name: Build and push image
-    needs: [test, asyncapi, kubernetes, api-tests]
+    needs: [test, static-analysis, asyncapi, kubernetes, api-tests]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20

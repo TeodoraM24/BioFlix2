@@ -166,14 +166,15 @@ Scan-requests signerer QR-tokenet i et pre-request script med `qrSecret`, som sk
 
 **System-test:** [`System-Tests/.../BookingTicketCooperationTest`](../System-Tests/src/test/java/bioflix/systemtest/BookingTicketCooperationTest.java) starter de rigtige images for booking, payment, catalog og ticket og tjekker at en betalt booking giver billetter (og at QR-tokenet fra `ticket.issued` kan scannes én gang), at en aflysning gør billetterne VOID og sædet kan bookes igen, og at en afvist betaling ikke giver billetter.
 
-**Statisk analyse:** `mvn verify` kører også **SpotBugs** med **FindSecBugs** (sikkerhedsregler) og fejler ved fund. Bevidste undtagelser – hver med en begrundelse – står i [`spotbugs-exclude.xml`](spotbugs-exclude.xml). **JaCoCo** laver en dækningsrapport i `target/site/jacoco`.
+**Statisk analyse:** `mvn verify` kører også **SpotBugs** med **FindSecBugs** (sikkerhedsregler) og fejler ved fund. Bevidste undtagelser – hver med en begrundelse – står i [`spotbugs-exclude.xml`](spotbugs-exclude.xml). **JaCoCo** laver en dækningsrapport i `target/site/jacoco`. I pipelinen scannes koden desuden af **SonarCloud** (projekt `teodoram24_ticket-service`), ligesom de andre services – pipelinen fejler hvis quality gate'en ikke er grøn.
 
 ## CI/CD
 GitHub Actions ([`.github/workflows/ticket-service.yml`](../.github/workflows/ticket-service.yml) i roden af monorepoet) kører når noget i `Ticket-Service-main/` ændres – ved push til `main`, ved pull requests og manuelt:
 1. **Tests and static analysis** – `mvn verify`: unit tests, integrationstests, SpotBugs/FindSecBugs og JaCoCo. Rapporterne gemmes som artifact (`ticket-service-reports`).
-2. **Validate AsyncAPI** – validerer `docs/asyncapi.yaml`.
-3. **Validate Kubernetes manifests** – kubeconform tjekker `kubernetes/` mod Kubernetes' skemaer.
-4. **Postman API tests** – starter servicen med seed-data mod MongoDB og RabbitMQ og kører Postman-collectionen med Newman.
-5. **Build and push image** – kun på `main` og kun hvis 1–4 er grønne: bygger image'et og pusher `ticket-service:latest` og `ticket-service:<commit>` til Docker Hub (secrets `DOCKERHUB_USERNAME_TEODORA`/`DOCKERHUB_TOKEN_TEODORA` – samme konto som catalog – så image'et havner på `tmil24/ticket-service`, som Kubernetes-deploymentet henter).
+2. **SonarCloud** – statisk analyse og dækning i SonarCloud (projekt `teodoram24_ticket-service`, secret `SONAR_TOKEN`); fejler hvis quality gate'en ikke er grøn.
+3. **Validate AsyncAPI** – validerer `docs/asyncapi.yaml`.
+4. **Validate Kubernetes manifests** – kubeconform tjekker `kubernetes/` mod Kubernetes' skemaer.
+5. **Postman API tests** – starter servicen med seed-data mod MongoDB og RabbitMQ og kører Postman-collectionen med Newman.
+6. **Build and push image** – kun på `main` og kun hvis 1–5 er grønne: bygger image'et og pusher `ticket-service:latest` og `ticket-service:<commit>` til Docker Hub (secrets `DOCKERHUB_USERNAME_TEODORA`/`DOCKERHUB_TOKEN_TEODORA` – samme konto som catalog – så image'et havner på `tmil24/ticket-service`, som Kubernetes-deploymentet henter).
 
 Fejler et trin, fejler pipelinen.
